@@ -1,0 +1,26 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root { height: 100%; overflow: hidden; }
+body {
+  background: radial-gradient(circle at 50% 40%, #3a1450, #12051c 70%);
+  color: #fff;
+  font-family: system-ui, -apple-system, sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+.brinjal {
+  width: min(45vw, 30vh);
+  height: min(90vw, 60vh);
+  will-change: transform;
+  filter: drop-shadow(0 20px 40px rgba(0,0,0,.5));
+  cursor: grab;
+}
+canvas { position: fixed; inset: 0; pointer-events: none; }
+.hud {
+  position: fixed; left: 16px; right: 16px; bottom: 24px;
+  text-align: center; pointer-events: none;
+}
+.bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,.15); overflow: hidden; margin-top: 8px; }
+.fill { height: 100%; background: linear-gradient(90deg, #b06cff, #fff); transition: width .1s linear; }
+.hint { font-size: 14px; opacity: .8; }
