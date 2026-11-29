@@ -164,20 +164,14 @@ export default function App() {
     s.accAt = performance.now()
   }
 
-  // Turn a gravity reading (device axes: x right, y up, z out of the screen;
-  // Android/spec style, where an upright phone reads y = +9.8) into the
-  // direction liquid should fall on screen, allowing for landscape rotation.
-  const feedGravity = (gx, gy) => {
+  // Which way the liquid falls: only up or down the screen. +1 = phone held
+  // upright (falls down), -1 = upside down (falls up), 0 = lying flat.
+  const feedDown = (v) => {
     const s = state.current
-    // Falling direction in screen-style axes (y pointing down)
-    let fx = -gx / 9.81
-    let fy = gy / 9.81
-    const angle = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180
-    const c = Math.cos(angle), sn = Math.sin(angle)
-    const sx = fx * c - fy * sn
-    const sy = fx * sn + fy * c
+    v = Math.max(-1, Math.min(1, v))
     // Smooth it so shaking doesn't throw the liquid around
-    s.down = { x: s.down.x * 0.9 + sx * 0.1, y: s.down.y * 0.9 + sy * 0.1 }
+    s.down = { x: 0, y: s.down.y * 0.85 + v * 0.15 }
+    s.downAt = performance.now()
   }
 
   // Feed raw shake energy into the smoothed intensity
@@ -208,9 +202,8 @@ export default function App() {
           level = Math.max(level, delta / 14)
         }
         s.lastAccel = { x: a.x, y: a.y, z: a.z }
-        // iPhone reports gravity with the opposite sign to Android
-        if (isIOS) feedGravity(-a.x, -a.y)
-        else feedGravity(a.x, a.y)
+        // Backup for which way is down, if no tilt angle is arriving
+        if (!s.orientDown || performance.now() - s.orientDown > 500) feedDown(a.y / 9.81)
         // No gravity-free reading? Estimate gravity and subtract it
         if (!lin || lin.x == null) {
           const g = s.grav || { x: a.x, y: a.y, z: a.z }
@@ -238,6 +231,10 @@ export default function App() {
         pump(Math.min(1, delta / 7))
       }
       s.lastOrient = { alpha: e.alpha || 0, beta: e.beta, gamma: e.gamma }
+      // Front-back tilt: 90° upright, -90° upside down, 0° flat. Same on
+      // iPhone and Android, so this decides which way the liquid falls.
+      feedDown(Math.sin((e.beta * Math.PI) / 180))
+      s.orientDown = performance.now()
     }
     window.addEventListener('devicemotion', onMotion)
     window.addEventListener('deviceorientation', onOrient)
@@ -271,7 +268,9 @@ export default function App() {
     if (window.GravitySensor) {
       try {
         const g = new window.GravitySensor({ frequency: 30 })
-        g.addEventListener('reading', () => { if (g.x != null) feedGravity(g.x, g.y) })
+        g.addEventListener('reading', () => {
+          if (g.y != null && (!s.orientDown || performance.now() - s.orientDown > 500)) feedDown(g.y / 9.81)
+        })
         g.addEventListener('error', () => {})
         g.start()
       } catch (_) { /* not supported or blocked */ }
@@ -513,27 +512,26 @@ export default function App() {
         if (s.particles.length > 1800) s.particles.splice(0, s.particles.length - 1800)
       }
 
-      // Move the drops: gravity pulls whichever way is really down, so
-      // turning the phone makes the liquid fall and slide to the other side.
-      // Drops collect against the screen edges like a puddle.
-      const gx = s.down.x * GRAVITY
+      // Move the drops: gravity pulls straight down the screen when the
+      // phone is upright, straight up when it's upside down. Drops pool
+      // along the bottom when falling down; otherwise they fly off-screen.
       const gy = s.down.y * GRAVITY
       const ps = s.particles
       for (let i = ps.length - 1; i >= 0; i--) {
         const p = ps[i]
-        p.vx += gx * dt
         p.vy += gy * dt
         p.x += p.vx * dt
         p.y += p.vy * dt
-        let touching = false
-        const m = p.r * 0.6
-        if (p.x < m)     { p.x = m;     p.vx = Math.abs(p.vx) * 0.15; p.vy *= 0.92; touching = true }
-        if (p.x > w - m) { p.x = w - m; p.vx = -Math.abs(p.vx) * 0.15; p.vy *= 0.92; touching = true }
-        if (p.y < m)     { p.y = m;     p.vy = Math.abs(p.vy) * 0.15; p.vx *= 0.92; touching = true }
-        if (p.y > h - m) { p.y = h - m; p.vy = -Math.abs(p.vy) * 0.15; p.vx *= 0.92; touching = true }
-        // Drops resting in the puddle fade faster than drops in the air
-        p.life -= dt * (touching ? 0.22 : 0.05)
-        if (p.life <= 0) ps.splice(i, 1)
+        let resting = false
+        if (gy > 0 && p.y > h - p.r * 0.6) {
+          p.y = h - p.r * 0.6
+          p.vy = -Math.abs(p.vy) * 0.15
+          p.vx *= 0.9
+          resting = true
+        }
+        p.life -= dt * (resting ? 0.22 : 0.05)
+        const gone = p.y < -60 || p.y > h + 60 || p.x < -60 || p.x > w + 60
+        if (p.life <= 0 || gone) ps.splice(i, 1)
       }
       drawLiquid(ctx, liquid, ps, w, h)
 
