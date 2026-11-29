@@ -5,7 +5,7 @@ A small React (Vite) toy. One giant brinjal fills the screen. There are no butto
 ## How it works
 
 1. **Open the site on your phone and tap the brinjal once.** Phones require one tap before a page can vibrate (Android) or read the motion sensor (iPhone).
-2. **Move the phone.** A proper back-and-forth motion is needed; tiny bumps and small tilts are ignored. The brinjal wobbles along with you and the phone buzzes in short pulses. Swiping the screen with a finger does nothing; only the phone's own motion counts.
+2. **Move the phone firmly to start.** After that, normal motion keeps it going. The brinjal follows your phone's real movement (left-right, up-down, and forward-back, where it grows and shrinks): fast moves move it a lot, slow moves a little, and tiny moves not at all. The phone buzzes in short pulses. Swiping the screen with a finger does nothing; only the phone's own motion counts.
 3. **Keep it moving for 10 seconds.** A meter fills up, the brinjal swells, and the buzzes get longer.
 4. **At 10 seconds it bursts.** The phone gives a big vibration and milky, see-through liquid spurts out of the brinjal's tip in arcs, nonstop for as long as the phone keeps moving.
 5. **Hold the phone still.** The spray trails off, the vibration stops and the meter drains back to zero. Start again whenever you like.
@@ -56,5 +56,7 @@ Change these at the top of `src/App.jsx`:
 | Setting | Default | What it does |
 |---|---|---|
 | `SHAKE_SECONDS` | `10` | Seconds of motion needed before it bursts |
-| `HARD_THRESHOLD` | `0.4` | How much motion counts (0 to 1). Lower means gentler motion is enough |
+| `START_THRESHOLD` | `0.6` | How firm a move is needed to start the timer (0 to 1) |
+| `KEEP_THRESHOLD` | `0.38` | How much motion keeps the timer going once started (0 to 1) |
+| `DEADZONE` | `1.5` | Movement (m/s²) ignored, so tiny moves don't move the brinjal |
 | `STOP_GRACE_MS` | `900` | How long the phone can be still before it counts as stopping |

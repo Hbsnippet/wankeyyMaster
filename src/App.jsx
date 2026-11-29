@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 const SHAKE_SECONDS = 10      // seconds of phone motion before it bursts
-const HARD_THRESHOLD = 0.4    // motion level (0..1) that counts; lower = easier to set off
+const START_THRESHOLD = 0.6   // motion level (0..1) needed to START the timer (a firm move)
+const KEEP_THRESHOLD = 0.38   // motion level needed to KEEP it going once started
+const DEADZONE = 1.5          // m/s² of movement ignored, so tiny moves don't move the brinjal
 const STOP_GRACE_MS = 900     // phone still this long and it counts as stopped
 const TIP_Y = 0.03            // where the tip is, as a fraction of the brinjal's height
 
@@ -135,7 +137,12 @@ export default function App() {
     tappedAt: 0,
     lastOrient: null,
     cameraOn: false,
-    taper: 0,           // 1 → 0 as the spray trails off after you stop
+    taper: 0,
+    active: false,      // timer running (needs a firm move to start)
+    acc: { x: 0, y: 0, z: 0 },  // latest phone movement, after the dead zone
+    accAt: 0,           // when that reading arrived
+    grav: null,         // gravity estimate, for phones without linear acceleration
+    body: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, // brinjal spring position           // 1 → 0 as the spray trails off after you stop
     wob: 0,             // smoothed wobble strength
   })
   const [hud, setHud] = useState({ progress: 0, bursting: false, sensor: 'waiting' })
@@ -144,6 +151,16 @@ export default function App() {
   const [needsPermission, setNeedsPermission] = useState(
     'ontouchstart' in window || navigator.maxTouchPoints > 0
   )
+
+  // Record the phone's movement direction (m/s², phone axes: x right,
+  // y up, z out of the screen). Small movements fall in the dead zone.
+  const feedAccel = (x, y, z) => {
+    const s = state.current
+    const m = Math.hypot(x, y, z)
+    const k = m > DEADZONE ? (m - DEADZONE) / m : 0
+    s.acc = { x: x * k, y: y * k, z: z * k }
+    s.accAt = performance.now()
+  }
 
   // Feed raw shake energy into the smoothed intensity
   const pump = (amount) => {
@@ -161,6 +178,7 @@ export default function App() {
       const lin = e.acceleration
       if (lin && lin.x != null) {
         level = Math.max(level, Math.hypot(lin.x, lin.y, lin.z) / 10)
+        feedAccel(lin.x, lin.y, lin.z)
       }
       // Change in raw acceleration between readings
       const a = e.accelerationIncludingGravity
@@ -170,6 +188,12 @@ export default function App() {
           level = Math.max(level, delta / 14)
         }
         s.lastAccel = { x: a.x, y: a.y, z: a.z }
+        // No gravity-free reading? Estimate gravity and subtract it
+        if (!lin || lin.x == null) {
+          const g = s.grav || { x: a.x, y: a.y, z: a.z }
+          s.grav = { x: g.x * 0.9 + a.x * 0.1, y: g.y * 0.9 + a.y * 0.1, z: g.z * 0.9 + a.z * 0.1 }
+          feedAccel(a.x - s.grav.x, a.y - s.grav.y, a.z - s.grav.z)
+        }
       }
       // Rotating / twisting the phone (degrees per second)
       const rr = e.rotationRate
@@ -206,7 +230,7 @@ export default function App() {
     const s = state.current
     if (s.sensorsStarted) return
     s.sensorsStarted = true
-    const tryStart = (Ctor, toLevel) => {
+    const tryStart = (Ctor, toLevel, isAccel) => {
       if (!Ctor) return
       try {
         const sensor = new Ctor({ frequency: 60 })
@@ -214,12 +238,13 @@ export default function App() {
           if (sensor.x == null) return
           s.motionEvents++
           pump(Math.min(1, toLevel(Math.hypot(sensor.x, sensor.y, sensor.z))))
+          if (isAccel) feedAccel(sensor.x, sensor.y, sensor.z)
         })
         sensor.addEventListener('error', () => {})
         sensor.start()
       } catch (_) { /* not supported or blocked */ }
     }
-    tryStart(window.LinearAccelerationSensor, (m) => m / 10)
+    tryStart(window.LinearAccelerationSensor, (m) => m / 10, true)
     tryStart(window.Gyroscope, (m) => m / 7.3) // rad/s, same scale as 420°/s
   }
 
@@ -330,8 +355,9 @@ export default function App() {
       const s = state.current
       s.t += dt
 
-      // Hard-shake timer
-      if (s.intensity > HARD_THRESHOLD) {
+      // Motion timer: a firm move starts it, normal motion keeps it going
+      if (!s.active && s.intensity > START_THRESHOLD) s.active = true
+      if (s.active && s.intensity > KEEP_THRESHOLD) {
         s.lastHard = now
         s.progress += dt
         if (s.progress >= SHAKE_SECONDS && !s.bursting) {
@@ -345,6 +371,7 @@ export default function App() {
         }
         // Stopped: burst ends, timer drains back down
         s.bursting = false
+        s.active = false
         s.progress = Math.max(0, s.progress - dt * 4)
       }
 
@@ -356,19 +383,45 @@ export default function App() {
         navigator.vibrate(s.bursting ? 260 : Math.round(30 + fill * 150))
       }
 
-      // Brinjal moves with the phone: a gentle sway, mostly a small tilt,
-      // that ignores tiny motion and eases in and out smoothly
+      // Brinjal follows the phone's real movement on a soft spring:
+      // left-right slides it, up-down lifts it, forward-back pushes it
+      // nearer/further (it grows/shrinks). Fast moves move it a lot, slow
+      // moves a little, and tiny moves not at all (dead zone).
       const el = emojiRef.current
       if (el) {
-        const target = Math.max(0, (s.intensity - 0.15) / 0.85)
-        s.wob += (target - s.wob) * Math.min(1, dt * 6)
-        const k = s.wob
+        if (now - s.accAt > 150) s.acc = { x: 0, y: 0, z: 0 } // phone is still
+        let tx, ty, tz
+        if (s.accAt && now - s.accAt < 600) {
+          // Like something loose in your hand, it lags opposite to the move
+          tx = -s.acc.x * 9
+          ty = s.acc.y * 8
+          tz = -s.acc.z * 0.022
+        } else {
+          // Camera / mouse mode has no direction, so sway by strength
+          const k = Math.max(0, (s.intensity - 0.15) / 0.85)
+          tx = Math.sin(s.t * 14) * 14 * k
+          ty = Math.sin(s.t * 9) * 8 * k
+          tz = Math.sin(s.t * 7) * 0.06 * k
+        }
+        tx = Math.max(-50, Math.min(50, tx))
+        ty = Math.max(-40, Math.min(40, ty))
+        tz = Math.max(-0.16, Math.min(0.16, tz))
+        // Spring: pulled toward the target, slightly bouncy
+        const B = s.body, K = 140, D = 13
+        const step = Math.min(dt, 1 / 30)
+        B.vx += ((tx - B.x) * K - B.vx * D) * step
+        B.vy += ((ty - B.y) * K - B.vy * D) * step
+        B.vz += ((tz - B.z) * K - B.vz * D) * step
+        B.x += B.vx * step
+        B.y += B.vy * step
+        B.z += B.vz * step
         const fill = Math.min(s.progress / SHAKE_SECONDS, 1)
         const pulse = s.bursting ? Math.pow(Math.max(0, Math.sin(s.t * 9)), 2) : 0
-        const swell = 1 + fill * 0.12 + pulse * 0.03
-        const x = Math.sin(s.t * 14) * 7 * k
-        const y = Math.sin(s.t * 21) * 3 * k
-        const r = Math.sin(s.t * 12) * 5 * k
+        const swell = (1 + fill * 0.12 + pulse * 0.03) * (1 + B.z)
+        const x = B.x
+        const y = B.y
+        // Leans into sideways moves
+        const r = Math.max(-10, Math.min(10, B.x * 0.15 + B.vx * 0.01))
         el.style.transform = `translate(${x}px, ${y}px) rotate(${r}deg) scale(${swell})`
         s.pose = { x, y, r, swell }
       }
@@ -449,7 +502,7 @@ export default function App() {
       drawLiquid(ctx, liquid, ps, w, h)
 
       // Motion level fades when the phone goes still
-      s.intensity = Math.max(0, s.intensity - dt * 1.2)
+      s.intensity = Math.max(0, s.intensity - dt * 0.5)
 
       hudTick += dt
       if (hudTick > 0.1) {
