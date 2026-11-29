@@ -24,3 +24,5 @@ canvas { position: fixed; inset: 0; pointer-events: none; }
 .bar { height: 10px; border-radius: 6px; background: #eee6f3; overflow: hidden; margin-top: 8px; }
 .fill { height: 100%; background: linear-gradient(90deg, #b06cff, #6a1fa0); transition: width .1s linear; }
 .hint { font-size: 14px; opacity: .8; }
+.sensor { font-size: 12px; margin-top: 8px; opacity: .7; }
+.sensor.none { color: #c0392b; opacity: 1; }

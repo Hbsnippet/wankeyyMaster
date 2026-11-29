@@ -18,8 +18,10 @@ export default function App() {
     lastPointer: null,
     particles: [],
     t: 0,
+    motionEvents: 0,    // sensor readings received (for the status line)
+    sensorsStarted: false,
   })
-  const [hud, setHud] = useState({ progress: 0, bursting: false })
+  const [hud, setHud] = useState({ progress: 0, bursting: false, sensor: 'waiting' })
   // Phones need one tap first: iPhone to unlock the motion sensor,
   // Android Chrome to unlock vibration
   const [needsPermission, setNeedsPermission] = useState(
@@ -57,10 +59,46 @@ export default function App() {
       if (rr && rr.alpha != null) {
         level = Math.max(level, Math.hypot(rr.alpha, rr.beta, rr.gamma) / 250)
       }
+      if (lin?.x != null || a?.x != null || rr?.alpha != null) s.motionEvents++
       pump(Math.min(1, level))
     }
     window.addEventListener('devicemotion', onMotion)
     return () => window.removeEventListener('devicemotion', onMotion)
+  }, [])
+
+  // Backup: Chrome's Generic Sensor API, for phones where devicemotion
+  // doesn't deliver data
+  const startBackupSensors = () => {
+    const s = state.current
+    if (s.sensorsStarted) return
+    s.sensorsStarted = true
+    const tryStart = (Ctor, toLevel) => {
+      if (!Ctor) return
+      try {
+        const sensor = new Ctor({ frequency: 60 })
+        sensor.addEventListener('reading', () => {
+          if (sensor.x == null) return
+          s.motionEvents++
+          pump(Math.min(1, toLevel(Math.hypot(sensor.x, sensor.y, sensor.z))))
+        })
+        sensor.addEventListener('error', () => {})
+        sensor.start()
+      } catch (_) { /* not supported or blocked */ }
+    }
+    tryStart(window.LinearAccelerationSensor, (m) => m / 6)
+    tryStart(window.Gyroscope, (m) => m / 4.4) // rad/s, same scale as 250°/s
+  }
+
+  // Watch whether motion data is arriving so the page can say so
+  useEffect(() => {
+    let lastCount = 0
+    const id = setInterval(() => {
+      const s = state.current
+      const live = s.motionEvents > lastCount
+      lastCount = s.motionEvents
+      setHud((h) => ({ ...h, sensor: live ? 'live' : s.motionEvents ? 'paused' : 'none' }))
+    }, 1500)
+    return () => clearInterval(id)
   }, [])
 
   // Desktop only: wiggle the mouse fast. Finger swipes on a phone don't count.
@@ -198,7 +236,7 @@ export default function App() {
       hudTick += dt
       if (hudTick > 0.1) {
         hudTick = 0
-        setHud({ progress: s.progress, bursting: s.bursting })
+        setHud((h) => ({ ...h, progress: s.progress, bursting: s.bursting }))
       }
       raf = requestAnimationFrame(frame)
     }
@@ -210,6 +248,7 @@ export default function App() {
   }, [])
 
   const askPermission = async () => {
+    startBackupSensors()
     if (!needsPermission) return
     setNeedsPermission(false)
     if (navigator.vibrate) navigator.vibrate(30)
@@ -222,6 +261,7 @@ export default function App() {
   }
 
   const pct = Math.min(100, (hud.progress / SHAKE_SECONDS) * 100)
+  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0
 
   return (
     <div className="stage" onPointerDown={askPermission}>
@@ -250,6 +290,15 @@ export default function App() {
               : 'Keep your phone moving for 10 seconds…'}
         </div>
         <div className="bar"><div className="fill" style={{ width: `${pct}%` }} /></div>
+        {isTouch && (
+          <div className={`sensor ${hud.sensor}`}>
+            {hud.sensor === 'live' || hud.sensor === 'paused'
+              ? 'Motion sensor: working ✓'
+              : hud.sensor === 'none'
+                ? 'Motion sensor: not reaching the page. Tap the brinjal, and allow “Motion sensors” in your browser’s site settings.'
+                : 'Motion sensor: checking…'}
+          </div>
+        )}
       </div>
     </div>
   )
