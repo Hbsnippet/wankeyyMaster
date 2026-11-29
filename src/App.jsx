@@ -12,16 +12,17 @@ export default function App() {
     progress: 0,        // seconds of hard shaking
     bursting: false,
     lastHard: 0,
+    lastBuzz: 0,
     lastAccel: null,
     lastPointer: null,
     particles: [],
     t: 0,
   })
   const [hud, setHud] = useState({ progress: 0, bursting: false })
+  // Phones need one tap first: iPhone to unlock the motion sensor,
+  // Android Chrome to unlock vibration
   const [needsPermission, setNeedsPermission] = useState(
-    /iPhone|iPad|iPod/.test(navigator.userAgent) &&
-      typeof DeviceMotionEvent !== 'undefined' &&
-      typeof DeviceMotionEvent.requestPermission === 'function'
+    'ontouchstart' in window || navigator.maxTouchPoints > 0
   )
 
   // Feed raw shake energy into the smoothed intensity
@@ -97,9 +98,18 @@ export default function App() {
           if (navigator.vibrate) navigator.vibrate([200, 100, 400])
         }
       } else if (now - s.lastHard > STOP_GRACE_MS) {
+        if (s.bursting && navigator.vibrate) navigator.vibrate(0)
         // Stopped: burst ends, timer drains back down
         s.bursting = false
         s.progress = Math.max(0, s.progress - dt * 4)
+      }
+
+      // Phone vibrates while you shake: short buzzes that get longer as the
+      // meter fills, and a constant buzz while it is bursting
+      if (navigator.vibrate && s.intensity > 0.3 && now - s.lastBuzz > 250) {
+        s.lastBuzz = now
+        const fill = Math.min(s.progress / SHAKE_SECONDS, 1)
+        navigator.vibrate(s.bursting ? 260 : Math.round(30 + fill * 150))
       }
 
       // Brinjal shakes with the phone
@@ -171,13 +181,16 @@ export default function App() {
     }
   }, [])
 
-  // iOS needs one tap to allow the motion sensor
   const askPermission = async () => {
     if (!needsPermission) return
-    try {
-      await DeviceMotionEvent.requestPermission()
-    } catch (_) { /* ignored */ }
     setNeedsPermission(false)
+    if (navigator.vibrate) navigator.vibrate(30)
+    if (typeof DeviceMotionEvent !== 'undefined' &&
+        typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        await DeviceMotionEvent.requestPermission()
+      } catch (_) { /* ignored */ }
+    }
   }
 
   const pct = Math.min(100, (hud.progress / SHAKE_SECONDS) * 100)
@@ -203,7 +216,7 @@ export default function App() {
       <div className="hud">
         <div className="hint">
           {needsPermission
-            ? 'Tap once to let it feel your shake'
+            ? 'Tap the brinjal once, then shake your phone'
             : hud.bursting
               ? '💦 BURSTING 💦 keep shaking!'
               : 'Shake your phone hard for 10 seconds…'}
