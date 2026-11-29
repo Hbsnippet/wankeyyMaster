@@ -5,6 +5,27 @@ const HARD_THRESHOLD = 0.25   // motion level (0..1) that counts; low = gentle m
 const STOP_GRACE_MS = 900     // phone still this long and it counts as stopped
 const TIP_Y = 0.03            // where the tip is, as a fraction of the brinjal's height
 
+const isBrave = !!navigator.brave
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+function sensorMessage(sensor, needsTap) {
+  if (sensor === 'live') return 'Motion sensor: working ✓'
+  if (sensor === 'camera') return 'Using the camera to feel your motion 📷 Keep moving the phone.'
+  if (sensor === 'camera-denied') {
+    return 'Camera blocked too. Allow motion sensors or the camera for this site, then reload.'
+  }
+  if (sensor === 'none') {
+    const fix = isBrave
+      ? 'In Brave: tap the 🦁 lion icon and turn Shields off for this site, then reload.'
+      : isIOS
+        ? 'On iPhone: reload, tap the brinjal and press Allow. If no popup appears, close the tab and open the site again.'
+        : 'Allow “Motion sensors” in your browser’s site settings, then reload.'
+    return `Motion sensor blocked. ${fix} Or tap the brinjal to use the camera instead.`
+  }
+  return needsTap ? 'Tap the brinjal to start' : 'Motion sensor: checking…'
+}
+
 export default function App() {
   const emojiRef = useRef(null)
   const canvasRef = useRef(null)
@@ -20,6 +41,9 @@ export default function App() {
     t: 0,
     motionEvents: 0,    // sensor readings received (for the status line)
     sensorsStarted: false,
+    tappedAt: 0,
+    lastOrient: null,
+    cameraOn: false,
   })
   const [hud, setHud] = useState({ progress: 0, bursting: false, sensor: 'waiting' })
   // Phones need one tap first: iPhone to unlock the motion sensor,
@@ -62,8 +86,25 @@ export default function App() {
       if (lin?.x != null || a?.x != null || rr?.alpha != null) s.motionEvents++
       pump(Math.min(1, level))
     }
+    // Tilt angles: some browsers send these even when they block devicemotion
+    const onOrient = (e) => {
+      if (e.beta == null) return
+      const s = state.current
+      s.motionEvents++
+      if (s.lastOrient) {
+        let da = Math.abs(e.alpha - s.lastOrient.alpha)
+        if (da > 180) da = 360 - da
+        const delta = Math.hypot(da, e.beta - s.lastOrient.beta, e.gamma - s.lastOrient.gamma)
+        pump(Math.min(1, delta / 4))
+      }
+      s.lastOrient = { alpha: e.alpha || 0, beta: e.beta, gamma: e.gamma }
+    }
     window.addEventListener('devicemotion', onMotion)
-    return () => window.removeEventListener('devicemotion', onMotion)
+    window.addEventListener('deviceorientation', onOrient)
+    return () => {
+      window.removeEventListener('devicemotion', onMotion)
+      window.removeEventListener('deviceorientation', onOrient)
+    }
   }, [])
 
   // Backup: Chrome's Generic Sensor API, for phones where devicemotion
@@ -89,6 +130,51 @@ export default function App() {
     tryStart(window.Gyroscope, (m) => m / 4.4) // rad/s, same scale as 250°/s
   }
 
+  // Last resort when the browser blocks every motion sensor: watch the front
+  // camera. When the phone moves, the picture changes, and that counts as
+  // motion. Nothing is shown, stored or sent anywhere.
+  const startCamera = async () => {
+    const s = state.current
+    if (s.cameraOn || !navigator.mediaDevices?.getUserMedia) return
+    s.cameraOn = true
+    setHud((h) => ({ ...h, sensor: 'camera' }))
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: 160, height: 120 },
+        audio: false,
+      })
+      const video = document.createElement('video')
+      video.muted = true
+      video.playsInline = true
+      video.setAttribute('playsinline', '')
+      video.srcObject = stream
+      await video.play()
+      const W = 32, H = 24
+      const c = document.createElement('canvas')
+      c.width = W; c.height = H
+      const cx = c.getContext('2d', { willReadFrequently: true })
+      let prev = null
+      const tick = () => {
+        cx.drawImage(video, 0, 0, W, H)
+        const px = cx.getImageData(0, 0, W, H).data
+        const gray = new Float32Array(W * H)
+        for (let i = 0; i < W * H; i++) gray[i] = (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3
+        if (prev) {
+          let diff = 0
+          for (let i = 0; i < gray.length; i++) diff += Math.abs(gray[i] - prev[i])
+          diff /= gray.length
+          pump(Math.min(1, Math.max(0, (diff - 3) / 15)))
+        }
+        prev = gray
+        setTimeout(tick, 50)
+      }
+      tick()
+    } catch (_) {
+      s.cameraOn = false
+      setHud((h) => ({ ...h, sensor: 'camera-denied' }))
+    }
+  }
+
   // Watch whether motion data is arriving so the page can say so
   useEffect(() => {
     let lastCount = 0
@@ -96,7 +182,14 @@ export default function App() {
       const s = state.current
       const live = s.motionEvents > lastCount
       lastCount = s.motionEvents
-      setHud((h) => ({ ...h, sensor: live ? 'live' : s.motionEvents ? 'paused' : 'none' }))
+      setHud((h) => {
+        if (s.cameraOn) return { ...h, sensor: 'camera' }
+        if (h.sensor === 'camera-denied') return h
+        if (live || s.motionEvents) return { ...h, sensor: 'live' }
+        // Only call it blocked once they've tapped and given it a moment
+        if (s.tappedAt && performance.now() - s.tappedAt > 2000) return { ...h, sensor: 'none' }
+        return { ...h, sensor: 'waiting' }
+      })
     }, 1500)
     return () => clearInterval(id)
   }, [])
@@ -247,24 +340,38 @@ export default function App() {
     }
   }, [])
 
-  const askPermission = async () => {
+  // Runs on a completed tap ("click"). iPhone only shows its motion
+  // permission popup, and Android only allows vibration, from a full tap.
+  const onTap = () => {
+    const s = state.current
+    // Sensors already found to be blocked: a tap switches to the camera
+    if (hud.sensor === 'none') { startCamera(); return }
+    if (!s.tappedAt) s.tappedAt = performance.now()
     startBackupSensors()
-    if (!needsPermission) return
     setNeedsPermission(false)
     if (navigator.vibrate) navigator.vibrate(30)
+    // Both requests must start right here, inside the tap, before any await
+    const asks = []
     if (typeof DeviceMotionEvent !== 'undefined' &&
         typeof DeviceMotionEvent.requestPermission === 'function') {
-      try {
-        await DeviceMotionEvent.requestPermission()
-      } catch (_) { /* ignored */ }
+      asks.push(DeviceMotionEvent.requestPermission().catch(() => 'denied'))
     }
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      asks.push(DeviceOrientationEvent.requestPermission().catch(() => 'denied'))
+    }
+    Promise.all(asks).then((res) => {
+      if (res.length && res.every((r) => r !== 'granted')) {
+        s.tappedAt = performance.now() - 5000 // show the blocked message now
+      }
+    })
   }
 
   const pct = Math.min(100, (hud.progress / SHAKE_SECONDS) * 100)
   const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0
 
   return (
-    <div className="stage" onPointerDown={askPermission}>
+    <div className="stage" onClick={onTap}>
       <div ref={emojiRef} className="brinjal">
         <svg viewBox="0 0 100 200" width="100%" height="100%">
           <defs>
@@ -292,11 +399,7 @@ export default function App() {
         <div className="bar"><div className="fill" style={{ width: `${pct}%` }} /></div>
         {isTouch && (
           <div className={`sensor ${hud.sensor}`}>
-            {hud.sensor === 'live' || hud.sensor === 'paused'
-              ? 'Motion sensor: working ✓'
-              : hud.sensor === 'none'
-                ? 'Motion sensor: not reaching the page. Tap the brinjal, and allow “Motion sensors” in your browser’s site settings.'
-                : 'Motion sensor: checking…'}
+            {sensorMessage(hud.sensor, needsPermission)}
           </div>
         )}
       </div>
