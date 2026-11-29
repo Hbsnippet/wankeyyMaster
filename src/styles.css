@@ -1,8 +1,8 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; overflow: hidden; }
 body {
-  background: radial-gradient(circle at 50% 40%, #3a1450, #12051c 70%);
-  color: #fff;
+  background: #fff;
+  color: #2a1438;
   font-family: system-ui, -apple-system, sans-serif;
   touch-action: none;
   user-select: none;
@@ -13,7 +13,7 @@ body {
   width: min(45vw, 30vh);
   height: min(90vw, 60vh);
   will-change: transform;
-  filter: drop-shadow(0 20px 40px rgba(0,0,0,.5));
+  filter: drop-shadow(0 16px 24px rgba(60,20,90,.25));
   cursor: grab;
 }
 canvas { position: fixed; inset: 0; pointer-events: none; }
@@ -21,6 +21,6 @@ canvas { position: fixed; inset: 0; pointer-events: none; }
   position: fixed; left: 16px; right: 16px; bottom: 24px;
   text-align: center; pointer-events: none;
 }
-.bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,.15); overflow: hidden; margin-top: 8px; }
-.fill { height: 100%; background: linear-gradient(90deg, #b06cff, #fff); transition: width .1s linear; }
+.bar { height: 10px; border-radius: 6px; background: #eee6f3; overflow: hidden; margin-top: 8px; }
+.fill { height: 100%; background: linear-gradient(90deg, #b06cff, #6a1fa0); transition: width .1s linear; }
 .hint { font-size: 14px; opacity: .8; }

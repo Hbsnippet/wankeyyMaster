@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-const SHAKE_SECONDS = 10      // how long you must shake hard before it bursts
-const HARD_THRESHOLD = 0.55   // intensity (0..1) that counts as "shaking hard"
-const STOP_GRACE_MS = 700     // pause this long and it counts as stopped
+const SHAKE_SECONDS = 10      // seconds of phone motion before it bursts
+const HARD_THRESHOLD = 0.25   // motion level (0..1) that counts; low = gentle motion is enough
+const STOP_GRACE_MS = 900     // phone still this long and it counts as stopped
+const TIP_Y = 0.03            // where the tip is, as a fraction of the brinjal's height
 
 export default function App() {
   const emojiRef = useRef(null)
@@ -31,28 +32,41 @@ export default function App() {
     s.intensity = Math.min(1, Math.max(s.intensity, amount))
   }
 
-  // Phone motion sensor
+  // Phone motion sensor: any movement, tilt or rotation of the phone counts,
+  // not just hard shakes
   useEffect(() => {
     const onMotion = (e) => {
-      const a = e.accelerationIncludingGravity || e.acceleration
-      if (!a || a.x == null) return
       const s = state.current
-      if (s.lastAccel) {
-        const dx = a.x - s.lastAccel.x
-        const dy = a.y - s.lastAccel.y
-        const dz = a.z - s.lastAccel.z
-        const delta = Math.sqrt(dx * dx + dy * dy + dz * dz)
-        pump(Math.min(1, delta / 25))
+      let level = 0
+      // Movement without gravity (m/s²)
+      const lin = e.acceleration
+      if (lin && lin.x != null) {
+        level = Math.max(level, Math.hypot(lin.x, lin.y, lin.z) / 6)
       }
-      s.lastAccel = { x: a.x, y: a.y, z: a.z }
+      // Change in raw acceleration between readings
+      const a = e.accelerationIncludingGravity
+      if (a && a.x != null) {
+        if (s.lastAccel) {
+          const delta = Math.hypot(a.x - s.lastAccel.x, a.y - s.lastAccel.y, a.z - s.lastAccel.z)
+          level = Math.max(level, delta / 8)
+        }
+        s.lastAccel = { x: a.x, y: a.y, z: a.z }
+      }
+      // Rotating / twisting the phone (degrees per second)
+      const rr = e.rotationRate
+      if (rr && rr.alpha != null) {
+        level = Math.max(level, Math.hypot(rr.alpha, rr.beta, rr.gamma) / 250)
+      }
+      pump(Math.min(1, level))
     }
     window.addEventListener('devicemotion', onMotion)
     return () => window.removeEventListener('devicemotion', onMotion)
   }, [])
 
-  // Desktop / touch fallback: wiggle the pointer fast over the screen
+  // Desktop only: wiggle the mouse fast. Finger swipes on a phone don't count.
   useEffect(() => {
     const onMove = (e) => {
+      if (e.pointerType !== 'mouse') return
       const s = state.current
       const now = performance.now()
       if (s.lastPointer) {
@@ -121,25 +135,35 @@ export default function App() {
         const y = Math.cos(s.t * 47) * 20 * k
         const r = Math.sin(s.t * 40) * 18 * k
         el.style.transform = `translate(${x}px, ${y}px) rotate(${r}deg) scale(${swell})`
+        s.pose = { x, y, r, swell }
       }
 
       // Spray white liquid from the tip while bursting
       const w = window.innerWidth
       const h = window.innerHeight
-      if (s.bursting && el) {
-        const rect = el.getBoundingClientRect()
-        // tip of the brinjal is at the top centre
-        const ox = rect.left + rect.width * 0.5
-        const oy = rect.top + rect.height * 0.04
-        const count = 10 + Math.floor(s.intensity * 20)
+      if (s.bursting && el && s.pose) {
+        // Work out exactly where the tip is right now, following the
+        // brinjal as it wobbles, tilts and swells
+        const { x, y, r, swell } = s.pose
+        const cx = el.offsetLeft + el.offsetWidth / 2 + x
+        const cy = el.offsetTop + el.offsetHeight / 2 + y
+        const rad = (r * Math.PI) / 180
+        const dist = (el.offsetHeight / 2 - el.offsetHeight * TIP_Y) * swell
+        const ux = Math.sin(rad)     // unit vector from centre to tip
+        const uy = -Math.cos(rad)
+        const ox = cx + ux * dist
+        const oy = cy + uy * dist
+        const base = Math.atan2(uy, ux)
+        const count = 6 + Math.floor(s.intensity * 10)
         for (let i = 0; i < count; i++) {
-          const angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.7
-          const speed = 700 + Math.random() * 900
+          const angle = base + (Math.random() - 0.5) * 0.35
+          const speed = 700 + Math.random() * 800
           s.particles.push({
-            x: ox, y: oy,
+            x: ox + (Math.random() - 0.5) * 6,
+            y: oy + (Math.random() - 0.5) * 6,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            r: 3 + Math.random() * 7,
+            r: 3 + Math.random() * 6,
             life: 1,
           })
         }
@@ -147,7 +171,10 @@ export default function App() {
       }
 
       ctx.clearRect(0, 0, w, h)
-      ctx.fillStyle = 'rgba(255,255,250,0.92)'
+      // Creamy white with a soft grey edge so it shows on the white background
+      ctx.fillStyle = '#fffef6'
+      ctx.strokeStyle = 'rgba(120,120,135,0.55)'
+      ctx.lineWidth = 1.5
       const ps = s.particles
       for (let i = ps.length - 1; i >= 0; i--) {
         const p = ps[i]
@@ -161,11 +188,12 @@ export default function App() {
         ctx.beginPath()
         ctx.ellipse(p.x, p.y, p.r, p.r * 1.4, Math.atan2(p.vy, p.vx) + Math.PI / 2, 0, Math.PI * 2)
         ctx.fill()
+        ctx.stroke()
       }
       ctx.globalAlpha = 1
 
-      // Decay shake intensity so it falls when motion stops
-      s.intensity = Math.max(0, s.intensity - dt * 1.5)
+      // Motion level fades when the phone goes still
+      s.intensity = Math.max(0, s.intensity - dt * 1.2)
 
       hudTick += dt
       if (hudTick > 0.1) {
@@ -216,10 +244,10 @@ export default function App() {
       <div className="hud">
         <div className="hint">
           {needsPermission
-            ? 'Tap the brinjal once, then shake your phone'
+            ? 'Tap the brinjal once, then move your phone'
             : hud.bursting
-              ? '💦 BURSTING 💦 keep shaking!'
-              : 'Shake your phone hard for 10 seconds…'}
+              ? '💦 BURSTING 💦 keep moving!'
+              : 'Keep your phone moving for 10 seconds…'}
         </div>
         <div className="bar"><div className="fill" style={{ width: `${pct}%` }} /></div>
       </div>
