@@ -59,4 +59,5 @@ Change these at the top of `src/App.jsx`:
 | `START_THRESHOLD` | `0.6` | How firm a move is needed to start the timer (0 to 1) |
 | `KEEP_THRESHOLD` | `0.38` | How much motion keeps the timer going once started (0 to 1) |
 | `DEADZONE` | `1.5` | Movement (m/s²) ignored, so tiny moves don't move the brinjal |
-| `STOP_GRACE_MS` | `900` | How long the phone can be still before it counts as stopping |
+| `STOP_GRACE_MS` | `350` | How long the phone can be still before it counts as stopping |
+| `DRAIN_SECONDS` | `0.4` | How fast the bar empties after you stop |

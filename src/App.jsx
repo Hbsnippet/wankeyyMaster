@@ -4,7 +4,8 @@ const SHAKE_SECONDS = 10      // seconds of phone motion before it bursts
 const START_THRESHOLD = 0.6   // motion level (0..1) needed to START the timer (a firm move)
 const KEEP_THRESHOLD = 0.38   // motion level needed to KEEP it going once started
 const DEADZONE = 1.5          // m/s² of movement ignored, so tiny moves don't move the brinjal
-const STOP_GRACE_MS = 900     // phone still this long and it counts as stopped
+const STOP_GRACE_MS = 350     // phone still this long and it counts as stopped
+const DRAIN_SECONDS = 0.4     // how fast the bar empties after you stop
 const TIP_Y = 0.03            // where the tip is, as a fraction of the brinjal's height
 
 const isBrave = !!navigator.brave
@@ -166,6 +167,8 @@ export default function App() {
   const pump = (amount) => {
     const s = state.current
     s.intensity = Math.min(1, Math.max(s.intensity, amount))
+    // Raw reading (not the smoothed one) decides when you've stopped
+    if (amount > KEEP_THRESHOLD) s.lastRaw = performance.now()
   }
 
   // Phone motion sensor: any movement, tilt or rotation of the phone counts,
@@ -357,14 +360,15 @@ export default function App() {
 
       // Motion timer: a firm move starts it, normal motion keeps it going
       if (!s.active && s.intensity > START_THRESHOLD) s.active = true
-      if (s.active && s.intensity > KEEP_THRESHOLD) {
+      const moving = now - (s.lastRaw || 0) < STOP_GRACE_MS
+      if (s.active && moving) {
         s.lastHard = now
         s.progress += dt
         if (s.progress >= SHAKE_SECONDS && !s.bursting) {
           s.bursting = true
           if (navigator.vibrate) navigator.vibrate([200, 100, 400])
         }
-      } else if (now - s.lastHard > STOP_GRACE_MS) {
+      } else if (!moving) {
         if (s.bursting) {
           s.taper = 1
           if (navigator.vibrate) navigator.vibrate(0)
@@ -372,7 +376,8 @@ export default function App() {
         // Stopped: burst ends, timer drains back down
         s.bursting = false
         s.active = false
-        s.progress = Math.max(0, s.progress - dt * 4)
+        s.progress = Math.max(0, s.progress - dt * (SHAKE_SECONDS / DRAIN_SECONDS))
+        s.intensity = Math.min(s.intensity, KEEP_THRESHOLD * 0.5)
       }
 
       // Phone vibrates while you shake: short buzzes that get longer as the
