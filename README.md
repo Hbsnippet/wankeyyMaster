@@ -12,6 +12,10 @@ A small React (Vite) toy. One giant brinjal fills the screen. There are no butto
 
 On a computer, wiggling the mouse fast over the page stands in for phone motion (there's no vibration there).
 
+### If the motion sensor is blocked
+
+Some browsers (like Brave) block motion sensors. A line under the meter shows whether the sensor is working. If it's blocked, it tells you how to allow it for your browser. You can also tap the brinjal again to use the **front camera** instead: when the phone moves, the camera picture changes, and that counts as motion. The camera image is never shown, saved or sent anywhere.
+
 ### Phone support
 
 | | Motion detection | Vibration |
