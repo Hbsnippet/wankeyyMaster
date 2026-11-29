@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 const SHAKE_SECONDS = 10      // seconds of phone motion before it bursts
-const HARD_THRESHOLD = 0.25   // motion level (0..1) that counts; low = gentle motion is enough
+const HARD_THRESHOLD = 0.4    // motion level (0..1) that counts; lower = easier to set off
 const STOP_GRACE_MS = 900     // phone still this long and it counts as stopped
 const TIP_Y = 0.03            // where the tip is, as a fraction of the brinjal's height
 
@@ -26,6 +26,97 @@ function sensorMessage(sensor, needsTap) {
   return needsTap ? 'Tap the brinjal to start' : 'Motion sensor: checking…'
 }
 
+// ---------------------------------------------------------------------------
+// Liquid rendering ("metaballs"): every drop adds a soft blob to a low-res
+// density map. Where the density passes a threshold we paint liquid, so drops
+// that are close together melt into one smooth stream. The rim is tinted
+// grey-blue, the body is milky and see-through, and the side facing the
+// light gets a glossy highlight.
+// ---------------------------------------------------------------------------
+const LIQUID_SCALE = 2     // density map is 1/2 of screen resolution
+const LIQUID_T = 120       // density threshold (0..255)
+
+// One soft round blob, drawn once and reused for every drop
+function makeBlob() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
+  g.addColorStop(0, 'rgba(0,0,0,0.75)')
+  g.addColorStop(1, 'rgba(0,0,0,0)')
+  x.fillStyle = g
+  x.fillRect(0, 0, 64, 64)
+  return c
+}
+
+function makeLiquidBuffers() {
+  const field = document.createElement('canvas')
+  const out = document.createElement('canvas')
+  const buf = {
+    field, out,
+    fctx: field.getContext('2d', { willReadFrequently: true }),
+    octx: out.getContext('2d'),
+    img: null,
+    blob: makeBlob(),
+    resize(w, h) {
+      field.width = out.width = Math.ceil(w / LIQUID_SCALE)
+      field.height = out.height = Math.ceil(h / LIQUID_SCALE)
+      buf.img = buf.octx.createImageData(out.width, out.height)
+    },
+  }
+  return buf
+}
+
+function drawLiquid(ctx, buf, ps, w, h) {
+  ctx.clearRect(0, 0, w, h)
+  if (!ps.length || !buf.img) return
+  const { fctx, field, out, octx, img } = buf
+  const W = field.width, H = field.height
+  fctx.globalCompositeOperation = 'source-over'
+  fctx.clearRect(0, 0, W, H)
+  fctx.globalCompositeOperation = 'lighter'
+  for (const p of ps) {
+    const R = (p.r * 2.4) / LIQUID_SCALE
+    fctx.globalAlpha = Math.min(1, p.life * 1.5)
+    fctx.drawImage(buf.blob, p.x / LIQUID_SCALE - R, p.y / LIQUID_SCALE - R, R * 2, R * 2)
+  }
+  fctx.globalAlpha = 1
+  const f = fctx.getImageData(0, 0, W, H).data
+  const d = img.data
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x
+      const o = i * 4
+      const v = f[o + 3]
+      if (v < LIQUID_T - 24) { d[o + 3] = 0; continue }
+      // Soft, anti-aliased edge
+      const edge = Math.min(1, (v - (LIQUID_T - 24)) / 48)
+      // 0 at the rim → 1 deep inside the liquid, eased
+      let t = Math.max(0, Math.min(1, (v - LIQUID_T) / ((255 - LIQUID_T) * 0.45)))
+      t = t * t * (3 - 2 * t)
+      // Grey-blue rim fading into a milky, see-through body
+      let r = 158 + (248 - 158) * t
+      let g = 164 + (248 - 164) * t
+      let b = 184 + (244 - 184) * t
+      let a = (0.88 - 0.25 * t) * 255
+      // Light comes from the top-left: density rising towards the
+      // bottom-right means this pixel is on the lit side of the blob
+      const up = y > 0 && x > 0 ? f[o + 3 - W * 4 - 4] : 0
+      const dn = y < H - 1 && x < W - 1 ? f[o + 3 + W * 4 + 4] : 0
+      const shine = Math.max(0, Math.min(1, (dn - up - 14) / 28)) * (1 - t * 0.6)
+      r += (255 - r) * shine
+      g += (255 - g) * shine
+      b += (255 - b) * shine
+      a += (250 - a) * shine
+      a *= edge
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a
+    }
+  }
+  octx.putImageData(img, 0, 0)
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(out, 0, 0, w, h)
+}
+
 export default function App() {
   const emojiRef = useRef(null)
   const canvasRef = useRef(null)
@@ -44,6 +135,8 @@ export default function App() {
     tappedAt: 0,
     lastOrient: null,
     cameraOn: false,
+    taper: 0,           // 1 → 0 as the spray trails off after you stop
+    wob: 0,             // smoothed wobble strength
   })
   const [hud, setHud] = useState({ progress: 0, bursting: false, sensor: 'waiting' })
   // Phones need one tap first: iPhone to unlock the motion sensor,
@@ -67,21 +160,21 @@ export default function App() {
       // Movement without gravity (m/s²)
       const lin = e.acceleration
       if (lin && lin.x != null) {
-        level = Math.max(level, Math.hypot(lin.x, lin.y, lin.z) / 6)
+        level = Math.max(level, Math.hypot(lin.x, lin.y, lin.z) / 10)
       }
       // Change in raw acceleration between readings
       const a = e.accelerationIncludingGravity
       if (a && a.x != null) {
         if (s.lastAccel) {
           const delta = Math.hypot(a.x - s.lastAccel.x, a.y - s.lastAccel.y, a.z - s.lastAccel.z)
-          level = Math.max(level, delta / 8)
+          level = Math.max(level, delta / 14)
         }
         s.lastAccel = { x: a.x, y: a.y, z: a.z }
       }
       // Rotating / twisting the phone (degrees per second)
       const rr = e.rotationRate
       if (rr && rr.alpha != null) {
-        level = Math.max(level, Math.hypot(rr.alpha, rr.beta, rr.gamma) / 250)
+        level = Math.max(level, Math.hypot(rr.alpha, rr.beta, rr.gamma) / 420)
       }
       if (lin?.x != null || a?.x != null || rr?.alpha != null) s.motionEvents++
       pump(Math.min(1, level))
@@ -95,7 +188,7 @@ export default function App() {
         let da = Math.abs(e.alpha - s.lastOrient.alpha)
         if (da > 180) da = 360 - da
         const delta = Math.hypot(da, e.beta - s.lastOrient.beta, e.gamma - s.lastOrient.gamma)
-        pump(Math.min(1, delta / 4))
+        pump(Math.min(1, delta / 7))
       }
       s.lastOrient = { alpha: e.alpha || 0, beta: e.beta, gamma: e.gamma }
     }
@@ -126,8 +219,8 @@ export default function App() {
         sensor.start()
       } catch (_) { /* not supported or blocked */ }
     }
-    tryStart(window.LinearAccelerationSensor, (m) => m / 6)
-    tryStart(window.Gyroscope, (m) => m / 4.4) // rad/s, same scale as 250°/s
+    tryStart(window.LinearAccelerationSensor, (m) => m / 10)
+    tryStart(window.Gyroscope, (m) => m / 7.3) // rad/s, same scale as 420°/s
   }
 
   // Last resort when the browser blocks every motion sensor: watch the front
@@ -163,7 +256,7 @@ export default function App() {
           let diff = 0
           for (let i = 0; i < gray.length; i++) diff += Math.abs(gray[i] - prev[i])
           diff /= gray.length
-          pump(Math.min(1, Math.max(0, (diff - 3) / 15)))
+          pump(Math.min(1, Math.max(0, (diff - 4) / 22)))
         }
         prev = gray
         setTimeout(tick, 50)
@@ -218,15 +311,18 @@ export default function App() {
     let raf
     let last = performance.now()
     let hudTick = 0
+    const liquid = makeLiquidBuffers()
 
     const resize = () => {
       const dpr = window.devicePixelRatio || 1
       canvas.width = window.innerWidth * dpr
       canvas.height = window.innerHeight * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      liquid.resize(window.innerWidth, window.innerHeight)
     }
     resize()
     window.addEventListener('resize', resize)
+
 
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000)
@@ -243,7 +339,10 @@ export default function App() {
           if (navigator.vibrate) navigator.vibrate([200, 100, 400])
         }
       } else if (now - s.lastHard > STOP_GRACE_MS) {
-        if (s.bursting && navigator.vibrate) navigator.vibrate(0)
+        if (s.bursting) {
+          s.taper = 1
+          if (navigator.vibrate) navigator.vibrate(0)
+        }
         // Stopped: burst ends, timer drains back down
         s.bursting = false
         s.progress = Math.max(0, s.progress - dt * 4)
@@ -257,24 +356,31 @@ export default function App() {
         navigator.vibrate(s.bursting ? 260 : Math.round(30 + fill * 150))
       }
 
-      // Brinjal shakes with the phone
+      // Brinjal moves with the phone: a gentle sway, mostly a small tilt,
+      // that ignores tiny motion and eases in and out smoothly
       const el = emojiRef.current
       if (el) {
-        const k = s.intensity
-        const swell = 1 + Math.min(s.progress / SHAKE_SECONDS, 1) * 0.15
-        const x = Math.sin(s.t * 55) * 30 * k
-        const y = Math.cos(s.t * 47) * 20 * k
-        const r = Math.sin(s.t * 40) * 18 * k
+        const target = Math.max(0, (s.intensity - 0.15) / 0.85)
+        s.wob += (target - s.wob) * Math.min(1, dt * 6)
+        const k = s.wob
+        const fill = Math.min(s.progress / SHAKE_SECONDS, 1)
+        const pulse = s.bursting ? Math.pow(Math.max(0, Math.sin(s.t * 9)), 2) : 0
+        const swell = 1 + fill * 0.12 + pulse * 0.03
+        const x = Math.sin(s.t * 14) * 7 * k
+        const y = Math.sin(s.t * 21) * 3 * k
+        const r = Math.sin(s.t * 12) * 5 * k
         el.style.transform = `translate(${x}px, ${y}px) rotate(${r}deg) scale(${swell})`
         s.pose = { x, y, r, swell }
       }
 
-      // Spray white liquid from the tip while bursting
+      // Liquid comes out of the tip in spurts that arc up to a peak and
+      // fall back down, all on screen. After you stop it trails off.
       const w = window.innerWidth
       const h = window.innerHeight
-      if (s.bursting && el && s.pose) {
-        // Work out exactly where the tip is right now, following the
-        // brinjal as it wobbles, tilts and swells
+      const GRAVITY = 1500
+      if (!s.bursting) s.taper = Math.max(0, s.taper - dt / 1.6)
+      const flow = s.bursting ? 1 : s.taper
+      if (flow > 0 && el && s.pose) {
         const { x, y, r, swell } = s.pose
         const cx = el.offsetLeft + el.offsetWidth / 2 + x
         const cy = el.offsetTop + el.offsetHeight / 2 + y
@@ -285,43 +391,62 @@ export default function App() {
         const ox = cx + ux * dist
         const oy = cy + uy * dist
         const base = Math.atan2(uy, ux)
-        const count = 6 + Math.floor(s.intensity * 10)
-        for (let i = 0; i < count; i++) {
-          const angle = base + (Math.random() - 0.5) * 0.35
-          const speed = 700 + Math.random() * 800
+        // Spurts: strong pulses about 1.4 times a second
+        const spurt = Math.pow(Math.max(0, Math.sin(s.t * 9)), 2)
+        const strength = flow * (0.35 + 0.65 * spurt)
+        // Highest the jet may reach: stay below the top of the screen
+        const maxRise = Math.max(80, oy - 30)
+        const vMax = Math.sqrt(2 * GRAVITY * maxRise)
+        // Main jet: a tight stream of drops that melt together on screen
+        const jetCount = Math.round(3 + 3 * spurt)
+        for (let i = 0; i < jetCount; i++) {
+          const angle = base + (Math.random() - 0.5) * 0.1 + Math.sin(s.t * 5) * 0.05
+          const speed = vMax * strength * (0.9 + Math.random() * 0.1)
           s.particles.push({
-            x: ox + (Math.random() - 0.5) * 6,
-            y: oy + (Math.random() - 0.5) * 6,
+            x: ox + (Math.random() - 0.5) * 3,
+            y: oy + (Math.random() - 0.5) * 3,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            r: 3 + Math.random() * 6,
+            r: (2.5 + 2.5 * spurt) * Math.max(flow, 0.5) + 1.5,
             life: 1,
+            landed: false,
           })
         }
-        if (s.particles.length > 2500) s.particles.splice(0, s.particles.length - 2500)
+        // Loose droplets that fly off the sides of the jet
+        const extra = Math.round(2 * spurt * flow)
+        for (let i = 0; i < extra; i++) {
+          const angle = base + (Math.random() - 0.5) * 0.6
+          const speed = vMax * strength * (0.55 + Math.random() * 0.35)
+          s.particles.push({
+            x: ox, y: oy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            r: 1.8 + Math.random() * 2,
+            life: 1,
+            landed: false,
+          })
+        }
+        if (s.particles.length > 1800) s.particles.splice(0, s.particles.length - 1800)
       }
 
-      ctx.clearRect(0, 0, w, h)
-      // Creamy white with a soft grey edge so it shows on the white background
-      ctx.fillStyle = '#fffef6'
-      ctx.strokeStyle = 'rgba(120,120,135,0.55)'
-      ctx.lineWidth = 1.5
+      // Move the drops
       const ps = s.particles
       for (let i = ps.length - 1; i >= 0; i--) {
         const p = ps[i]
-        p.vy += 1400 * dt
-        p.x += p.vx * dt
-        p.y += p.vy * dt
-        if (p.y > h - p.r) { p.y = h - p.r; p.vy *= -0.2; p.vx *= 0.6; p.life -= dt * 0.6 }
-        p.life -= dt * 0.15
-        if (p.life <= 0 || p.x < -50 || p.x > w + 50) { ps.splice(i, 1); continue }
-        ctx.globalAlpha = Math.max(0, p.life)
-        ctx.beginPath()
-        ctx.ellipse(p.x, p.y, p.r, p.r * 1.4, Math.atan2(p.vy, p.vx) + Math.PI / 2, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.stroke()
+        if (!p.landed) {
+          p.vy += GRAVITY * dt
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          if (p.y > h - p.r) {
+            // Land in a puddle along the bottom and slowly fade
+            p.y = h - p.r * 0.5
+            p.landed = true
+          }
+        }
+        p.life -= dt * (p.landed ? 0.3 : 0.05)
+        if (p.life <= 0 || p.x < -60 || p.x > w + 60) ps.splice(i, 1)
       }
-      ctx.globalAlpha = 1
+      drawLiquid(ctx, liquid, ps, w, h)
 
       // Motion level fades when the phone goes still
       s.intensity = Math.max(0, s.intensity - dt * 1.2)
