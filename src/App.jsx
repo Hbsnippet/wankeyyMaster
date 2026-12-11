@@ -1,6 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react'
+import Brinjal, { SKINS } from './Brinjal.jsx'
 
-const SHAKE_SECONDS = 10      // seconds of phone motion before it bursts
+// Each round needs longer motion, gives a shorter burst, and round 4 ends
+// with a little red instead of white.
+//   need:  seconds of motion to fill the bar
+//   burst: seconds the liquid pumps out before it stops by itself
+//   power: how strong the spurts are (1 = full)
+const ROUNDS = [
+  { need: 10, burst: 4, power: 1, blood: false },
+  { need: 15, burst: 3, power: 0.9, blood: false },
+  { need: 20, burst: 2, power: 0.75, blood: false },
+  { need: 25, burst: 1.5, power: 0.45, blood: true },
+]
+const REST_SECONDS = 2.5      // pause after each round before the next can start
 const START_THRESHOLD = 0.6   // motion level (0..1) needed to START the timer (a firm move)
 const KEEP_THRESHOLD = 0.38   // motion level needed to KEEP it going once started
 const DEADZONE = 1.5          // m/s² of movement ignored, so tiny moves don't move the brinjal
@@ -70,7 +82,11 @@ function makeLiquidBuffers() {
   return buf
 }
 
-function drawLiquid(ctx, buf, ps, w, h) {
+function drawLiquid(ctx, buf, ps, w, h, blood) {
+  // Colours: [rim r,g,b], [body r,g,b], rim alpha, body alpha
+  const P = blood
+    ? { rim: [96, 6, 16], body: [184, 14, 28], ra: 0.95, ba: 0.86 }
+    : { rim: [158, 164, 184], body: [248, 248, 244], ra: 0.88, ba: 0.63 }
   ctx.clearRect(0, 0, w, h)
   if (!ps.length || !buf.img) return
   const { fctx, field, out, octx, img } = buf
@@ -98,15 +114,15 @@ function drawLiquid(ctx, buf, ps, w, h) {
       let t = Math.max(0, Math.min(1, (v - LIQUID_T) / ((255 - LIQUID_T) * 0.45)))
       t = t * t * (3 - 2 * t)
       // Grey-blue rim fading into a milky, see-through body
-      let r = 158 + (248 - 158) * t
-      let g = 164 + (248 - 164) * t
-      let b = 184 + (244 - 184) * t
-      let a = (0.88 - 0.25 * t) * 255
+      let r = P.rim[0] + (P.body[0] - P.rim[0]) * t
+      let g = P.rim[1] + (P.body[1] - P.rim[1]) * t
+      let b = P.rim[2] + (P.body[2] - P.rim[2]) * t
+      let a = (P.ra + (P.ba - P.ra) * t) * 255
       // Light comes from the top-left: density rising towards the
       // bottom-right means this pixel is on the lit side of the blob
       const up = y > 0 && x > 0 ? f[o + 3 - W * 4 - 4] : 0
       const dn = y < H - 1 && x < W - 1 ? f[o + 3 + W * 4 + 4] : 0
-      const shine = Math.max(0, Math.min(1, (dn - up - 14) / 28)) * (1 - t * 0.6)
+      const shine = Math.max(0, Math.min(1, (dn - up - 14) / 28)) * (1 - t * 0.6) * (blood ? 0.6 : 1)
       r += (255 - r) * shine
       g += (255 - g) * shine
       b += (255 - b) * shine
@@ -146,8 +162,22 @@ export default function App() {
     down: { x: 0, y: 1 },  // which way is down on the screen (1 = full gravity)
     body: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, // brinjal spring position           // 1 → 0 as the spray trails off after you stop
     wob: 0,             // smoothed wobble strength
+    round: 0,           // 0..3 → rounds 1..4
+    phase: 'charge',    // charge → burst → rest → charge … → over
+    burstLeft: 0,       // seconds of pumping left in this burst
+    restUntil: 0,
+    power: 1,           // strength of the current burst
+    blood: false,       // current burst is red
+    downAt: 0,
+    pointerStart: null, // for swipe detection
+    swipedAt: -1e9,
   })
-  const [hud, setHud] = useState({ progress: 0, bursting: false, sensor: 'waiting' })
+  const [hud, setHud] = useState({ bar: 0, phase: 'charge', round: 0, blood: false, sensor: 'waiting' })
+  const [skin, setSkin] = useState(() => {
+    try { return localStorage.getItem('brinjal-skin') || SKINS[0].id } catch (_) { return SKINS[0].id }
+  })
+  const [skinFlash, setSkinFlash] = useState(null)
+  const flashTimer = useRef(0)
   // Phones need one tap first: iPhone to unlock the motion sensor,
   // Android Chrome to unlock vibration
   const [needsPermission, setNeedsPermission] = useState(
@@ -385,33 +415,56 @@ export default function App() {
       const s = state.current
       s.t += dt
 
-      // Motion timer: a firm move starts it, normal motion keeps it going
-      if (!s.active && s.intensity > START_THRESHOLD) s.active = true
+      const R = ROUNDS[s.round]
       const moving = now - (s.lastRaw || 0) < STOP_GRACE_MS
-      if (s.active && moving) {
-        s.lastHard = now
-        s.progress += dt
-        if (s.progress >= SHAKE_SECONDS && !s.bursting) {
-          s.bursting = true
-          if (navigator.vibrate) navigator.vibrate([200, 100, 400])
+      if (s.phase === 'charge') {
+        // A firm move starts the timer, normal motion keeps it going
+        if (!s.active && s.intensity > START_THRESHOLD) s.active = true
+        if (s.active && moving) {
+          s.progress += dt
+          if (s.progress >= R.need) {
+            // Bar full: pump it out
+            s.phase = 'burst'
+            s.bursting = true
+            s.burstLeft = R.burst
+            s.power = R.power
+            s.blood = R.blood
+            if (navigator.vibrate) navigator.vibrate([200, 100, 400])
+          }
+        } else if (!moving) {
+          // Stopped: timer drains back down fast
+          s.active = false
+          s.progress = Math.max(0, s.progress - dt * (R.need / DRAIN_SECONDS))
+          s.intensity = Math.min(s.intensity, KEEP_THRESHOLD * 0.5)
         }
-      } else if (!moving) {
-        if (s.bursting) {
+      } else if (s.phase === 'burst') {
+        // The burst runs for its set time, then stops by itself
+        s.burstLeft -= dt
+        if (s.burstLeft <= 0) {
+          s.bursting = false
           s.taper = 1
+          s.progress = 0
+          s.active = false
           if (navigator.vibrate) navigator.vibrate(0)
+          if (s.round < ROUNDS.length - 1) {
+            s.phase = 'rest'
+            s.restUntil = now + REST_SECONDS * 1000
+          } else {
+            s.phase = 'over'
+          }
         }
-        // Stopped: burst ends, timer drains back down
-        s.bursting = false
-        s.active = false
-        s.progress = Math.max(0, s.progress - dt * (SHAKE_SECONDS / DRAIN_SECONDS))
-        s.intensity = Math.min(s.intensity, KEEP_THRESHOLD * 0.5)
+      } else if (s.phase === 'rest' && now > s.restUntil) {
+        s.round += 1
+        s.phase = 'charge'
+        s.intensity = 0
       }
 
       // Phone vibrates while you shake: short buzzes that get longer as the
       // meter fills, and a constant buzz while it is bursting
-      if (navigator.vibrate && s.intensity > 0.3 && now - s.lastBuzz > 250) {
+      const buzzing = s.phase === 'burst' || (s.phase === 'charge' && s.intensity > 0.3)
+      if (navigator.vibrate && buzzing && now - s.lastBuzz > 250) {
         s.lastBuzz = now
-        const fill = Math.min(s.progress / SHAKE_SECONDS, 1)
+        const fill = Math.min(s.progress / R.need, 1)
         navigator.vibrate(s.bursting ? 260 : Math.round(30 + fill * 150))
       }
 
@@ -447,7 +500,7 @@ export default function App() {
         B.x += B.vx * step
         B.y += B.vy * step
         B.z += B.vz * step
-        const fill = Math.min(s.progress / SHAKE_SECONDS, 1)
+        const fill = s.phase === 'burst' ? 1 : Math.min(s.progress / R.need, 1)
         const pulse = s.bursting ? Math.pow(Math.max(0, Math.sin(s.t * 9)), 2) : 0
         const swell = (1 + fill * 0.12 + pulse * 0.03) * (1 + B.z)
         const x = B.x
@@ -478,12 +531,12 @@ export default function App() {
         const base = Math.atan2(uy, ux)
         // Spurts: strong pulses about 1.4 times a second
         const spurt = Math.pow(Math.max(0, Math.sin(s.t * 9)), 2)
-        const strength = flow * (0.35 + 0.65 * spurt)
+        const strength = flow * (0.35 + 0.65 * spurt) * s.power
         // Highest the jet may reach: stay below the top of the screen
         const maxRise = Math.max(80, oy - 30)
         const vMax = Math.sqrt(2 * GRAVITY * maxRise)
         // Main jet: a tight stream of drops that melt together on screen
-        const jetCount = Math.round(3 + 3 * spurt)
+        const jetCount = Math.round((3 + 3 * spurt) * (s.blood ? 0.45 : 1))
         for (let i = 0; i < jetCount; i++) {
           const angle = base + (Math.random() - 0.5) * 0.1 + Math.sin(s.t * 5) * 0.05
           const speed = vMax * strength * (0.9 + Math.random() * 0.1)
@@ -492,12 +545,13 @@ export default function App() {
             y: oy + (Math.random() - 0.5) * 3,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            r: (2.5 + 2.5 * spurt) * Math.max(flow, 0.5) + 1.5,
+            r: ((2.5 + 2.5 * spurt) * Math.max(flow, 0.5) + 1.5) * (s.blood ? 0.75 : 1),
             life: 1,
+            blood: s.blood,
           })
         }
         // Loose droplets that fly off the sides of the jet
-        const extra = Math.round(2 * spurt * flow)
+        const extra = s.blood ? 0 : Math.round(2 * spurt * flow)
         for (let i = 0; i < extra; i++) {
           const angle = base + (Math.random() - 0.5) * 0.6
           const speed = vMax * strength * (0.55 + Math.random() * 0.35)
@@ -507,6 +561,7 @@ export default function App() {
             vy: Math.sin(angle) * speed,
             r: 1.8 + Math.random() * 2,
             life: 1,
+            blood: s.blood,
           })
         }
         if (s.particles.length > 1800) s.particles.splice(0, s.particles.length - 1800)
@@ -517,8 +572,10 @@ export default function App() {
       // along the bottom when falling down; otherwise they fly off-screen.
       const gy = s.down.y * GRAVITY
       const ps = s.particles
+      let anyBlood = false
       for (let i = ps.length - 1; i >= 0; i--) {
         const p = ps[i]
+        if (p.blood) anyBlood = true
         p.vy += gy * dt
         p.x += p.vx * dt
         p.y += p.vy * dt
@@ -533,7 +590,7 @@ export default function App() {
         const gone = p.y < -60 || p.y > h + 60 || p.x < -60 || p.x > w + 60
         if (p.life <= 0 || gone) ps.splice(i, 1)
       }
-      drawLiquid(ctx, liquid, ps, w, h)
+      drawLiquid(ctx, liquid, ps, w, h, anyBlood)
 
       // Motion level fades when the phone goes still
       s.intensity = Math.max(0, s.intensity - dt * 0.5)
@@ -541,7 +598,9 @@ export default function App() {
       hudTick += dt
       if (hudTick > 0.1) {
         hudTick = 0
-        setHud((h) => ({ ...h, progress: s.progress, bursting: s.bursting }))
+        const bar = s.phase === 'burst' ? Math.max(0, s.burstLeft / ROUNDS[s.round].burst)
+          : s.phase === 'charge' ? Math.min(1, s.progress / ROUNDS[s.round].need) : 0
+        setHud((h) => ({ ...h, bar, phase: s.phase, round: s.round, blood: s.blood }))
       }
       raf = requestAnimationFrame(frame)
     }
@@ -556,6 +615,12 @@ export default function App() {
   // permission popup, and Android only allows vibration, from a full tap.
   const onTap = () => {
     const s = state.current
+    if (performance.now() - s.swipedAt < 400) return // that was a swipe
+    if (s.phase === 'over') {
+      // Play again from round 1
+      Object.assign(s, { round: 0, phase: 'charge', progress: 0, active: false, intensity: 0, blood: false, power: 1 })
+      return
+    }
     // Sensors already found to be blocked: a tap switches to the camera
     if (hud.sensor === 'none') { startCamera(); return }
     if (!s.tappedAt) s.tappedAt = performance.now()
@@ -579,36 +644,55 @@ export default function App() {
     })
   }
 
-  const pct = Math.min(100, (hud.progress / SHAKE_SECONDS) * 100)
+  // Swipe left/right anywhere to change the brinjal's colour
+  const onPointerDown = (e) => {
+    state.current.pointerStart = { x: e.clientX, y: e.clientY, t: performance.now() }
+  }
+  const onPointerUp = (e) => {
+    const s = state.current
+    const st = s.pointerStart
+    s.pointerStart = null
+    if (!st) return
+    const dx = e.clientX - st.x
+    const dy = e.clientY - st.y
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5 || performance.now() - st.t > 800) return
+    s.swipedAt = performance.now()
+    const i = SKINS.findIndex((k) => k.id === skin)
+    const next = SKINS[(i + (dx < 0 ? 1 : -1) + SKINS.length) % SKINS.length]
+    setSkin(next.id)
+    try { localStorage.setItem('brinjal-skin', next.id) } catch (_) { /* ignore */ }
+    setSkinFlash(next.name)
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setSkinFlash(null), 1200)
+  }
+
+  const pct = Math.round(hud.bar * 100)
+  const roundNo = hud.round + 1
+  const need = ROUNDS[hud.round].need
+  const hint = needsPermission
+    ? 'Tap the brinjal once, then move your phone'
+    : hud.phase === 'burst'
+      ? (hud.blood ? '🩸 Uh oh… nothing left but this' : '💦 BURSTING 💦')
+      : hud.phase === 'rest'
+        ? `Round ${roundNo} done ✓`
+        : hud.phase === 'over'
+          ? 'Game over 💀 Tap to play again'
+          : `Round ${roundNo}/4 · keep moving for ${need} seconds…`
   const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0
 
   return (
-    <div className="stage" onClick={onTap}>
+    <div className="stage" onClick={onTap} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
       <div ref={emojiRef} className="brinjal">
-        <svg viewBox="0 0 100 200" width="100%" height="100%">
-          <defs>
-            <linearGradient id="skin" x1="0" x2="1">
-              <stop offset="0" stopColor="#c57be8" />
-              <stop offset="0.45" stopColor="#8e3fc0" />
-              <stop offset="1" stopColor="#4e1a78" />
-            </linearGradient>
-          </defs>
-          <path d="M50 6 C78 6 82 40 80 80 C78 120 82 150 70 165 L30 165 C18 150 22 120 20 80 C18 40 22 6 50 6 Z" fill="url(#skin)" />
-          <path d="M38 22 C30 40 30 70 32 100" stroke="#fff" strokeOpacity=".35" strokeWidth="6" fill="none" strokeLinecap="round" />
-          <path d="M22 160 C30 150 40 168 50 156 C60 168 70 150 78 160 C74 176 62 178 50 172 C38 178 26 176 22 160 Z" fill="#5fa832" />
-          <path d="M46 170 C46 182 48 190 54 196" stroke="#4a8a26" strokeWidth="7" fill="none" strokeLinecap="round" />
-        </svg>
+        <Brinjal skin={skin} />
+      </div>
+      {skinFlash && <div className="skin-flash">{skinFlash}</div>}
+      <div className="skin-dots" aria-hidden="true">
+        {SKINS.map((k) => <span key={k.id} className={k.id === skin ? 'on' : ''} />)}
       </div>
       <canvas ref={canvasRef} />
       <div className="hud">
-        <div className="hint">
-          {needsPermission
-            ? 'Tap the brinjal once, then move your phone'
-            : hud.bursting
-              ? '💦 BURSTING 💦 keep moving!'
-              : 'Keep your phone moving for 10 seconds…'}
-        </div>
-        <div className="bar"><div className="fill" style={{ width: `${pct}%` }} /></div>
+        <div className="hint">{hint}</div>
+        <div className="bar"><div className={`fill ${hud.phase === 'burst' && hud.blood ? 'red' : ''}`} style={{ width: `${pct}%` }} /></div>
         {isTouch && (
           <div className={`sensor ${hud.sensor}`}>
             {sensorMessage(hud.sensor, needsPermission)}

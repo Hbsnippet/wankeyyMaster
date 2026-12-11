@@ -13,6 +13,27 @@ A small React (Vite) toy. One giant brinjal fills the screen. There are no butto
 
 On a computer, wiggling the mouse fast over the page stands in for phone motion (there's no vibration there).
 
+### Rounds
+
+Each burst stops by itself. After that you can go again, but every round needs longer and gives less:
+
+| Round | Motion needed | Burst lasts | What comes out |
+|---|---|---|---|
+| 1 | 10 s | 4 s | White |
+| 2 | 15 s | 3 s | White |
+| 3 | 20 s | 2 s | White, weaker |
+| 4 | 25 s | 1.5 s | A little red 🩸 |
+
+After round 4 it's game over; tap to play again from round 1.
+
+### Colours
+
+Swipe left or right anywhere on the screen to change the brinjal: **Purple**, **Yellow**, **Black** and **Veiny** (realistic raised veins). Your choice is remembered on that device.
+
+### Visitor stats
+
+The site includes Vercel Web Analytics. To see visitors, countries, devices and where they came from, open the project on Vercel, go to the **Analytics** tab and press **Enable**. It counts from the moment it's enabled.
+
 ### If the motion sensor is blocked
 
 Some browsers (like Brave) block motion sensors. A line under the meter shows whether the sensor is working. If it's blocked, it tells you how to allow it for your browser. You can also tap the brinjal again to use the **front camera** instead: when the phone moves, the camera picture changes, and that counts as motion. The camera image is never shown, saved or sent anywhere.
@@ -45,7 +66,8 @@ wankeyyMaster/
 ├── vite.config.js    # Vite + React plugin
 ├── src/
 │   ├── main.jsx      # mounts <App /> into the page
-│   ├── App.jsx       # everything: motion detection, vibration, burst timer, spray
+│   ├── App.jsx       # motion detection, vibration, rounds, liquid spray
+│   ├── Brinjal.jsx   # the brinjal drawing and its colour skins
 │   └── styles.css    # full-screen layout, meter bar
 └── README.md
 ```
@@ -56,7 +78,7 @@ Change these at the top of `src/App.jsx`:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `SHAKE_SECONDS` | `10` | Seconds of motion needed before it bursts |
+| `ROUNDS` | see above | Motion needed, burst length and strength for each round |
 | `START_THRESHOLD` | `0.6` | How firm a move is needed to start the timer (0 to 1) |
 | `KEEP_THRESHOLD` | `0.38` | How much motion keeps the timer going once started (0 to 1) |
 | `DEADZONE` | `1.5` | Movement (m/s²) ignored, so tiny moves don't move the brinjal |
