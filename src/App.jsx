@@ -22,7 +22,6 @@ const KEEP_THRESHOLD = 0.38   // motion level needed to KEEP it going once start
 const DEADZONE = 1.5          // m/s² of movement ignored, so tiny moves don't move the brinjal
 const STOP_GRACE_MS = 350     // phone still this long and it counts as stopped
 const DRAIN_SECONDS = 0.4     // how fast the bar empties after you stop
-const TIP_Y = 0.03            // where the tip is, as a fraction of the brinjal's height
 
 const isBrave = !!navigator.brave
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -142,6 +141,7 @@ function drawLiquid(ctx, buf, ps, w, h, blood) {
 export default function App() {
   const emojiRef = useRef(null)
   const canvasRef = useRef(null)
+  const tipRef = useRef(null)    // where the brinjal's tip is (it droops later)
   const state = useRef({
     intensity: 0,       // smoothed shake strength 0..1
     progress: 0,        // seconds of hard shaking
@@ -161,7 +161,6 @@ export default function App() {
     acc: { x: 0, y: 0, z: 0 },  // latest phone movement, after the dead zone
     accAt: 0,           // when that reading arrived
     grav: null,         // gravity estimate, for phones without linear acceleration
-    down: { x: 0, y: 1 },  // which way is down on the screen (1 = full gravity)
     body: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, // brinjal spring position           // 1 → 0 as the spray trails off after you stop
     wob: 0,             // smoothed wobble strength
     round: 0,           // 0..3 → rounds 1..4
@@ -170,7 +169,6 @@ export default function App() {
     restUntil: 0,
     power: 1,           // strength of the current burst
     blood: false,       // current burst is red
-    downAt: 0,
     pointerStart: null, // for swipe detection
     swipedAt: -1e9,
   })
@@ -277,16 +275,6 @@ export default function App() {
     s.accAt = performance.now()
   }
 
-  // Which way the liquid falls: only up or down the screen. +1 = phone held
-  // upright (falls down), -1 = upside down (falls up), 0 = lying flat.
-  const feedDown = (v) => {
-    const s = state.current
-    v = Math.max(-1, Math.min(1, v))
-    // Smooth it so shaking doesn't throw the liquid around
-    s.down = { x: 0, y: s.down.y * 0.85 + v * 0.15 }
-    s.downAt = performance.now()
-  }
-
   // Feed raw shake energy into the smoothed intensity
   const pump = (amount) => {
     const s = state.current
@@ -315,8 +303,6 @@ export default function App() {
           level = Math.max(level, delta / 14)
         }
         s.lastAccel = { x: a.x, y: a.y, z: a.z }
-        // Backup for which way is down, if no tilt angle is arriving
-        if (!s.orientDown || performance.now() - s.orientDown > 500) feedDown(a.y / 9.81)
         // No gravity-free reading? Estimate gravity and subtract it
         if (!lin || lin.x == null) {
           const g = s.grav || { x: a.x, y: a.y, z: a.z }
@@ -344,10 +330,6 @@ export default function App() {
         pump(Math.min(1, delta / 7))
       }
       s.lastOrient = { alpha: e.alpha || 0, beta: e.beta, gamma: e.gamma }
-      // Front-back tilt: 90° upright, -90° upside down, 0° flat. Same on
-      // iPhone and Android, so this decides which way the liquid falls.
-      feedDown(Math.sin((e.beta * Math.PI) / 180))
-      s.orientDown = performance.now()
     }
     window.addEventListener('devicemotion', onMotion)
     window.addEventListener('deviceorientation', onOrient)
@@ -378,16 +360,6 @@ export default function App() {
       } catch (_) { /* not supported or blocked */ }
     }
     tryStart(window.LinearAccelerationSensor, (m) => m / 10, true)
-    if (window.GravitySensor) {
-      try {
-        const g = new window.GravitySensor({ frequency: 30 })
-        g.addEventListener('reading', () => {
-          if (g.y != null && (!s.orientDown || performance.now() - s.orientDown > 500)) feedDown(g.y / 9.81)
-        })
-        g.addEventListener('error', () => {})
-        g.start()
-      } catch (_) { /* not supported or blocked */ }
-    }
     tryStart(window.Gyroscope, (m) => m / 7.3) // rad/s, same scale as 420°/s
   }
 
@@ -561,11 +533,17 @@ export default function App() {
         const cx = el.offsetLeft + el.offsetWidth / 2 + x
         const cy = el.offsetTop + el.offsetHeight / 2 + y
         const rad = (r * Math.PI) / 180
-        const dist = (el.offsetHeight / 2 - el.offsetHeight * TIP_Y) * swell
-        const ux = Math.sin(rad)     // unit vector from centre to tip
-        const uy = -Math.cos(rad)
-        const ox = cx + ux * dist
-        const oy = cy + uy * dist
+        // Where the tip is in the (possibly drooping) drawing: viewBox is
+        // 100 x 200, centred on the element
+        const tip = tipRef.current || { x: 50, y: 6, angle: 0 }
+        const lx = ((tip.x - 50) / 100) * el.offsetWidth * swell
+        const ly = ((tip.y - 100) / 200) * el.offsetHeight * swell
+        const cos = Math.cos(rad), sin = Math.sin(rad)
+        const ox = cx + lx * cos - ly * sin
+        const oy = cy + lx * sin + ly * cos
+        // The jet leaves along the tip's direction, turned with the brinjal
+        const ux = Math.sin(rad + tip.angle)
+        const uy = -Math.cos(rad + tip.angle)
         const base = Math.atan2(uy, ux)
         // Spurts: strong pulses about 1.4 times a second
         const spurt = Math.pow(Math.max(0, Math.sin(s.t * 9)), 2)
@@ -605,10 +583,9 @@ export default function App() {
         if (s.particles.length > 1800) s.particles.splice(0, s.particles.length - 1800)
       }
 
-      // Move the drops: gravity pulls straight down the screen when the
-      // phone is upright, straight up when it's upside down. Drops pool
-      // along the bottom when falling down; otherwise they fly off-screen.
-      const gy = s.down.y * GRAVITY
+      // Move the drops: they always fall down the screen (whichever way
+      // the phone is held) and pool along the bottom
+      const gy = GRAVITY
       const ps = s.particles
       let anyBlood = false
       for (let i = ps.length - 1; i >= 0; i--) {
@@ -618,7 +595,7 @@ export default function App() {
         p.x += p.vx * dt
         p.y += p.vy * dt
         let resting = false
-        if (gy > 0 && p.y > h - p.r * 0.6) {
+        if (p.y > h - p.r * 0.6) {
           p.y = h - p.r * 0.6
           p.vy = -Math.abs(p.vy) * 0.15
           p.vx *= 0.9
@@ -741,7 +718,7 @@ export default function App() {
     <>
       <div className="stage" onClick={onTap} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
         <div ref={emojiRef} className="brinjal">
-          <Brinjal skin={skin} />
+          <Brinjal skin={skin} rounds={doneCount} tipRef={tipRef} />
         </div>
         <canvas ref={canvasRef} />
         <div className="hud">

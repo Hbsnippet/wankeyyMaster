@@ -8,7 +8,7 @@ A small React (Vite) toy. One giant brinjal fills the screen. There are no butto
 2. **Move the phone firmly to start.** After that, normal motion keeps it going. The brinjal follows your phone's real movement (left-right, up-down, and forward-back, where it grows and shrinks): fast moves move it a lot, slow moves a little, and tiny moves not at all. The phone buzzes in short pulses. Swiping the screen with a finger does nothing; only the phone's own motion counts.
 3. **Keep it moving for 10 seconds.** A meter fills up, the brinjal swells, and the buzzes get longer.
 4. **At 10 seconds it bursts.** The phone gives a big vibration and milky, see-through liquid spurts out of the brinjal's tip in arcs, nonstop for as long as the phone keeps moving.
-   The liquid follows gravity up and down: held upright it falls down the screen and pools at the bottom; turned upside down it flies straight up and off the screen.
+   The liquid always falls down the screen and pools at the bottom, whichever way you hold the phone.
 5. **Hold the phone still.** The spray trails off, the vibration stops and the meter drains back to zero. Start again whenever you like.
 
 On a computer, wiggling the mouse fast over the page stands in for phone motion (there's no vibration there).
@@ -25,6 +25,10 @@ Each burst stops by itself. After that you can go again, but every round needs l
 | 4 | 25 s | 1.5 s | A little red 🩸 |
 
 After round 4 it's game over; tap to play again from round 1.
+
+### It gets tired
+
+Round 1 it stands up firm. After each round it goes a bit more limp: the body droops over to the side, the colour fades, the shine goes and wrinkles appear. By the blood round it's hanging over, old and saggy. The spray always comes out of the drooping tip. Tap to play again and it perks back up.
 
 ### Colours
 
