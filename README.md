@@ -34,8 +34,8 @@ Tap a colour dot at the top, or swipe left or right anywhere on the screen, to c
 
 All sounds are made live in the browser with the Web Audio API (no sound files):
 
-- **Shaking:** a wet, squishy slosh that gets louder the harder you shake.
-- **Bursting:** a pulsing spray with a squirt on every spurt. The blood round sounds thinner.
+- **Shaking:** a soft, quiet squish that only comes in when you shake hard.
+- **Bursting:** a thick, deep, pulsing spray with a heavy squirt and thump on every spurt. The blood round sounds thinner.
 - **Landing:** little drip sounds as drops hit the bottom of the screen.
 
 The round speaker button at the top right mutes and unmutes. The choice is remembered on that device. Phones only play sound after the first tap, and an iPhone on silent mode stays silent.
