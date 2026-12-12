@@ -695,7 +695,6 @@ export default function App() {
             <div className={`fill ${hud.phase === 'burst' ? (hud.blood ? 'red' : 'pink') : ''}`} style={{ width: `${pct}%` }} />
           </div>
           <p className={`sensor ${hud.sensor}`}>{sensorMessage(hud.sensor, needsPermission)}</p>
-          )}
         </div>
       </div>
 
