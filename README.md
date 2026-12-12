@@ -66,7 +66,7 @@ The site includes Vercel Web Analytics. To see visitors, countries, devices and 
 
 ### If the motion sensor is blocked
 
-Some browsers (like Brave) block motion sensors. A line under the meter shows whether the sensor is working. If it's blocked, it tells you how to allow it for your browser. You can also tap the brinjal again to use the **front camera** instead: when the phone moves, the camera picture changes, and that counts as motion. The camera image is never shown, saved or sent anywhere.
+Some browsers (like Brave) block motion sensors. A line under the meter shows whether the sensor is working. If it's blocked, it tells you how to allow it for your browser. The site never asks for the camera or microphone. On a computer, wiggle the mouse fast instead.
 
 ### Phone support
 

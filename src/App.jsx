@@ -27,19 +27,18 @@ const isBrave = !!navigator.brave
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
+const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0
+
 function sensorMessage(sensor, needsTap) {
   if (sensor === 'live') return 'Motion sensor: working ✓'
-  if (sensor === 'camera') return 'Using the camera to feel your motion 📷 Keep moving the phone.'
-  if (sensor === 'camera-denied') {
-    return 'Camera blocked too. Allow motion sensors or the camera for this site, then reload.'
-  }
+  if (!isTouchDevice) return 'On a computer? Wiggle your mouse fast. Best on a phone 📱'
   if (sensor === 'none') {
     const fix = isBrave
       ? 'In Brave: tap the 🦁 lion icon and turn Shields off for this site, then reload.'
       : isIOS
         ? 'On iPhone: reload, tap the brinjal and press Allow. If no popup appears, close the tab and open the site again.'
         : 'Allow “Motion sensors” in your browser’s site settings, then reload.'
-    return `Motion sensor blocked. ${fix} Or tap the brinjal to use the camera instead.`
+    return `Motion sensor blocked. ${fix}`
   }
   return needsTap ? 'Tap the brinjal to start' : 'Motion sensor: checking…'
 }
@@ -156,7 +155,6 @@ export default function App() {
     sensorsStarted: false,
     tappedAt: 0,
     lastOrient: null,
-    cameraOn: false,
     taper: 0,
     active: false,      // timer running (needs a firm move to start)
     acc: { x: 0, y: 0, z: 0 },  // latest phone movement, after the dead zone
@@ -346,51 +344,6 @@ export default function App() {
     tryStart(window.Gyroscope, (m) => m / 7.3) // rad/s, same scale as 420°/s
   }
 
-  // Last resort when the browser blocks every motion sensor: watch the front
-  // camera. When the phone moves, the picture changes, and that counts as
-  // motion. Nothing is shown, stored or sent anywhere.
-  const startCamera = async () => {
-    const s = state.current
-    if (s.cameraOn || !navigator.mediaDevices?.getUserMedia) return
-    s.cameraOn = true
-    setHud((h) => ({ ...h, sensor: 'camera' }))
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: 160, height: 120 },
-        audio: false,
-      })
-      const video = document.createElement('video')
-      video.muted = true
-      video.playsInline = true
-      video.setAttribute('playsinline', '')
-      video.srcObject = stream
-      await video.play()
-      const W = 32, H = 24
-      const c = document.createElement('canvas')
-      c.width = W; c.height = H
-      const cx = c.getContext('2d', { willReadFrequently: true })
-      let prev = null
-      const tick = () => {
-        cx.drawImage(video, 0, 0, W, H)
-        const px = cx.getImageData(0, 0, W, H).data
-        const gray = new Float32Array(W * H)
-        for (let i = 0; i < W * H; i++) gray[i] = (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3
-        if (prev) {
-          let diff = 0
-          for (let i = 0; i < gray.length; i++) diff += Math.abs(gray[i] - prev[i])
-          diff /= gray.length
-          pump(Math.min(1, Math.max(0, (diff - 4) / 22)))
-        }
-        prev = gray
-        setTimeout(tick, 50)
-      }
-      tick()
-    } catch (_) {
-      s.cameraOn = false
-      setHud((h) => ({ ...h, sensor: 'camera-denied' }))
-    }
-  }
-
   // Watch whether motion data is arriving so the page can say so
   useEffect(() => {
     let lastCount = 0
@@ -399,8 +352,6 @@ export default function App() {
       const live = s.motionEvents > lastCount
       lastCount = s.motionEvents
       setHud((h) => {
-        if (s.cameraOn) return { ...h, sensor: 'camera' }
-        if (h.sensor === 'camera-denied') return h
         if (live || s.motionEvents) return { ...h, sensor: 'live' }
         // Only call it blocked once they've tapped and given it a moment
         if (s.tappedAt && performance.now() - s.tappedAt > 2000) return { ...h, sensor: 'none' }
@@ -521,7 +472,7 @@ export default function App() {
           ty = s.acc.y * 8
           tz = -s.acc.z * 0.022
         } else {
-          // Camera / mouse mode has no direction, so sway by strength
+          // Mouse mode has no direction, so sway by strength
           const k = Math.max(0, (s.intensity - 0.15) / 0.85)
           tx = Math.sin(s.t * 14) * 14 * k
           ty = Math.sin(s.t * 9) * 8 * k
@@ -660,8 +611,6 @@ export default function App() {
       Object.assign(s, { round: 0, phase: 'charge', progress: 0, active: false, intensity: 0, blood: false, power: 1 })
       return
     }
-    // Sensors already found to be blocked: a tap switches to the camera
-    if (hud.sensor === 'none') { startCamera(); return }
     if (!s.tappedAt) s.tappedAt = performance.now()
     startBackupSensors()
     setNeedsPermission(false)
@@ -723,7 +672,6 @@ export default function App() {
   const showNote = (hud.phase === 'rest' || hud.phase === 'over') && saveNote
   // How many rounds are finished, for the circled round markers
   const doneCount = hud.phase === 'rest' || hud.phase === 'over' ? hud.round + 1 : hud.round
-  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0
 
   return (
     <>
@@ -746,8 +694,7 @@ export default function App() {
           <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
             <div className={`fill ${hud.phase === 'burst' ? (hud.blood ? 'red' : 'pink') : ''}`} style={{ width: `${pct}%` }} />
           </div>
-          {isTouch && (
-            <p className={`sensor ${hud.sensor}`}>{sensorMessage(hud.sensor, needsPermission)}</p>
+          <p className={`sensor ${hud.sensor}`}>{sensorMessage(hud.sensor, needsPermission)}</p>
           )}
         </div>
       </div>
