@@ -1,5 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Brinjal, { SKINS } from './Brinjal.jsx'
+import LeaderboardSheet from './ui/LeaderboardSheet.jsx'
+import { Trophy, Circled } from './ui/Doodles.jsx'
+import { leaderboardEnabled, loadBackend } from './lib/backend.js'
 
 // Each round needs longer motion, gives a shorter burst, and round 4 ends
 // with a little red instead of white.
@@ -178,6 +181,41 @@ export default function App() {
   })
   const [skinFlash, setSkinFlash] = useState(null)
   const flashTimer = useRef(0)
+
+  // Leaderboard / login
+  const [backend, setBackend] = useState(null)
+  const [user, setUser] = useState(null)
+  const [profile, setProfile] = useState(null)   // undefined while loading
+  const [boardOpen, setBoardOpen] = useState(false)
+  const closeBoard = useCallback(() => setBoardOpen(false), [])
+  const [saveNote, setSaveNote] = useState('')
+  useEffect(() => {
+    if (!leaderboardEnabled) return
+    let unsub = () => {}
+    loadBackend().then((b) => {
+      if (!b) return
+      setBackend(b)
+      unsub = b.onAuthChange((u) => {
+        setUser(u)
+        if (!u) { setProfile(null); return }
+        setProfile(undefined)
+        b.me().then(setProfile).catch(() => setProfile(null))
+      })
+    }).catch(() => { /* leaderboard unavailable; the toy still works */ })
+    return () => unsub()
+  }, [])
+
+  // Called from the game loop each time a round's burst finishes
+  const roundDone = useRef(() => {})
+  roundDone.current = (n) => {
+    if (backend && user && profile) {
+      backend.recordRound(n)
+        .then((p) => { if (p) setProfile(p); setSaveNote('Saved to the leaderboard') })
+        .catch(() => setSaveNote("Couldn't save this round"))
+    } else if (leaderboardEnabled) {
+      setSaveNote('Log in to save your rounds')
+    }
+  }
   // Phones need one tap first: iPhone to unlock the motion sensor,
   // Android Chrome to unlock vibration
   const [needsPermission, setNeedsPermission] = useState(
@@ -446,6 +484,7 @@ export default function App() {
           s.progress = 0
           s.active = false
           if (navigator.vibrate) navigator.vibrate(0)
+          roundDone.current(s.round + 1)
           if (s.round < ROUNDS.length - 1) {
             s.phase = 'rest'
             s.restUntil = now + REST_SECONDS * 1000
@@ -658,7 +697,10 @@ export default function App() {
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5 || performance.now() - st.t > 800) return
     s.swipedAt = performance.now()
     const i = SKINS.findIndex((k) => k.id === skin)
-    const next = SKINS[(i + (dx < 0 ? 1 : -1) + SKINS.length) % SKINS.length]
+    selectSkin(SKINS[(i + (dx < 0 ? 1 : -1) + SKINS.length) % SKINS.length].id)
+  }
+  const selectSkin = (id) => {
+    const next = SKINS.find((k) => k.id === id)
     setSkin(next.id)
     try { localStorage.setItem('brinjal-skin', next.id) } catch (_) { /* ignore */ }
     setSkinFlash(next.name)
@@ -670,35 +712,75 @@ export default function App() {
   const roundNo = hud.round + 1
   const need = ROUNDS[hud.round].need
   const hint = needsPermission
-    ? 'Tap the brinjal once, then move your phone'
+    ? 'Tap the brinjal, then move your phone'
     : hud.phase === 'burst'
-      ? (hud.blood ? '🩸 Uh oh… nothing left but this' : '💦 BURSTING 💦')
+      ? (hud.blood ? 'Uh oh. Nothing left but this 🩸' : 'Bursting 💦')
       : hud.phase === 'rest'
-        ? `Round ${roundNo} done ✓`
+        ? `Round ${roundNo} done`
         : hud.phase === 'over'
           ? 'Game over 💀 Tap to play again'
-          : `Round ${roundNo}/4 · keep moving for ${need} seconds…`
+          : `Keep moving for ${need} seconds`
+  const showNote = (hud.phase === 'rest' || hud.phase === 'over') && saveNote
+  // How many rounds are finished, for the circled round markers
+  const doneCount = hud.phase === 'rest' || hud.phase === 'over' ? hud.round + 1 : hud.round
   const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0
 
   return (
-    <div className="stage" onClick={onTap} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
-      <div ref={emojiRef} className="brinjal">
-        <Brinjal skin={skin} />
-      </div>
-      {skinFlash && <div className="skin-flash">{skinFlash}</div>}
-      <div className="skin-dots" aria-hidden="true">
-        {SKINS.map((k) => <span key={k.id} className={k.id === skin ? 'on' : ''} />)}
-      </div>
-      <canvas ref={canvasRef} />
-      <div className="hud">
-        <div className="hint">{hint}</div>
-        <div className="bar"><div className={`fill ${hud.phase === 'burst' && hud.blood ? 'red' : ''}`} style={{ width: `${pct}%` }} /></div>
-        {isTouch && (
-          <div className={`sensor ${hud.sensor}`}>
-            {sensorMessage(hud.sensor, needsPermission)}
+    <>
+      <div className="stage" onClick={onTap} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+        <div ref={emojiRef} className="brinjal">
+          <Brinjal skin={skin} />
+        </div>
+        <canvas ref={canvasRef} />
+        <div className="hud">
+          <ol className="rounds" aria-label={`Round ${Math.min(roundNo, 4)} of 4`}>
+            {ROUNDS.map((r, i) => (
+              <li key={i} className={i === hud.round && hud.phase !== 'over' ? 'now' : ''}>
+                <Circled n={i + 1} filled={i < doneCount} done={i < doneCount}
+                  color={r.blood ? '#FF9AA6' : '#FFE45C'} />
+              </li>
+            ))}
+          </ol>
+          <p className="hint" aria-live="polite">{hint}</p>
+          {showNote && <p className="save-note">{saveNote}</p>}
+          <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+            <div className={`fill ${hud.phase === 'burst' ? (hud.blood ? 'red' : 'pink') : ''}`} style={{ width: `${pct}%` }} />
           </div>
-        )}
+          {isTouch && (
+            <p className={`sensor ${hud.sensor}`}>{sensorMessage(hud.sensor, needsPermission)}</p>
+          )}
+        </div>
       </div>
-    </div>
+
+      <header className="topbar">
+        <h1 className="wordmark">wankeyy</h1>
+        {leaderboardEnabled && (
+          <button className="board-btn" onClick={() => setBoardOpen(true)} aria-label="Leaderboard">
+            <Trophy />
+            <span className={profile ? '' : 'board-label'}>{profile ? `#${profile.rank}` : 'Leaderboard'}</span>
+          </button>
+        )}
+      </header>
+
+      <div className="swatches">
+        {SKINS.map((k) => (
+          <button key={k.id} className={`swatch ${k.id === skin ? 'on' : ''}`} onClick={() => selectSkin(k.id)}
+            aria-label={`${k.name} brinjal`} aria-pressed={k.id === skin}>
+            <span style={{ background: `linear-gradient(135deg, ${k.stops[0]}, ${k.stops[1]} 55%, ${k.stops[2]})` }}>
+              {k.veins && (
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M7 18c-1-5 1-8 0-14M13 17c1-4-1-7 1-12M7 10c2-1 4-2 6-4" fill="none" stroke="#4a3790" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+              )}
+            </span>
+          </button>
+        ))}
+        <span className="swatch-hint">or swipe</span>
+      </div>
+      {skinFlash && <p className="skin-flash">{skinFlash}</p>}
+
+      <LeaderboardSheet open={boardOpen} onClose={closeBoard} backend={backend}
+        user={user} profile={profile} onProfile={setProfile} />
+    </>
   )
 }

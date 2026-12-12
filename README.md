@@ -28,7 +28,37 @@ After round 4 it's game over; tap to play again from round 1.
 
 ### Colours
 
-Swipe left or right anywhere on the screen to change the brinjal: **Purple**, **Yellow**, **Black** and **Veiny** (realistic raised veins). Your choice is remembered on that device.
+Tap a colour dot at the top, or swipe left or right anywhere on the screen, to change the brinjal: **Purple**, **Yellow**, **Black** and **Veiny** (realistic raised veins). Your choice is remembered on that device.
+
+### Leaderboard
+
+Players log in (Google, and optionally X), pick a name, and every round they finish adds to their score. The leaderboard ranks everyone by rounds finished. Only the chosen name is shown, never an email.
+
+The database refuses rounds that arrive faster than the game allows, so scores can't be pumped by calling the API in a loop. Nobody can edit scores directly.
+
+The leaderboard button only appears once it's set up. Setup takes about 15 minutes:
+
+1. **Create a Supabase project.** Sign up at [supabase.com](https://supabase.com) and create a new project (the free plan is fine).
+2. **Create the leaderboard tables.** In the project, open **SQL Editor**, paste the whole of [`supabase/schema.sql`](supabase/schema.sql), and press **Run**.
+3. **Turn on Google login.**
+   - In Supabase, open **Authentication → Sign In / Providers → Google** and copy the **Callback URL** shown there.
+   - In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an **OAuth client ID** of type **Web application**. Paste the callback URL under **Authorized redirect URIs**.
+   - Copy the **Client ID** and **Client secret** back into the Supabase Google provider and enable it.
+4. **Optional: X login.** Create an app at [developer.x.com](https://developer.x.com) with the same callback URL, then enable **Twitter** in Supabase with its API key and secret.
+5. **Allow your site.** In Supabase, open **Authentication → URL Configuration**. Set **Site URL** to `https://wankerrr.vercel.app` and add `https://wankerrr.vercel.app/**` under **Redirect URLs**.
+6. **Connect the site.** In Supabase **Project Settings → API**, copy the **Project URL** and the **anon public** key. In Vercel, open **Project → Settings → Environment Variables** and add:
+
+   | Name | Value |
+   |---|---|
+   | `VITE_SUPABASE_URL` | the Project URL |
+   | `VITE_SUPABASE_ANON_KEY` | the anon public key |
+   | `VITE_AUTH_PROVIDERS` | `google`, or `google,twitter` if you set up X |
+
+   Then redeploy (Deployments → ⋯ → Redeploy).
+
+The anon key is meant to be public; the rules in `schema.sql` are what protect the data. Never put the `service_role` key in Vercel.
+
+To try the leaderboard locally without Supabase: `VITE_LEADERBOARD_DEMO=1 npm run dev` (uses made-up players, stored in your browser).
 
 ### Visitor stats
 
@@ -68,6 +98,10 @@ wankeyyMaster/
 │   ├── main.jsx      # mounts <App /> into the page
 │   ├── App.jsx       # motion detection, vibration, rounds, liquid spray
 │   ├── Brinjal.jsx   # the brinjal drawing and its colour skins
+│   ├── ui/           # leaderboard sheet, hand-drawn icons
+│   └── lib/          # login + leaderboard (Supabase, or a demo stand-in)
+├── supabase/
+│   └── schema.sql    # leaderboard tables and rules, run once in Supabase
 │   └── styles.css    # full-screen layout, meter bar
 └── README.md
 ```

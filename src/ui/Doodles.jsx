@@ -1,0 +1,34 @@
+import React from 'react'
+
+// Hand-drawn icons: ballpoint strokes, slightly uneven on purpose
+const pen = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' }
+
+export function Trophy(props) {
+  return (
+    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" {...props}>
+      <path {...pen} d="M9.5 5.2c4.1-.6 9-.5 13 .2-.2 5.6-1.4 10.3-6.6 11.3C10.9 15.9 9.6 10.9 9.5 5.2z" />
+      <path {...pen} d="M9.7 7.6C6.2 7.3 5.4 9.6 6.3 11.6c.8 1.7 2.6 2.6 4.4 2.8M22.4 7.7c3.4-.5 4.4 1.7 3.6 3.7-.7 1.8-2.4 2.7-4.3 3" />
+      <path {...pen} d="M16 16.9c-.2 2.4.1 4.5.4 6.4M11.4 26.6c3-.9 6.5-1 9.6-.2M12.6 23.6c2.3-.4 4.6-.4 6.9 0" />
+    </svg>
+  )
+}
+
+export function CloseX(props) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" {...props}>
+      <path {...pen} d="M5.6 5.2c4.4 4.2 8.6 8.9 12.8 13.6M18.2 5.6C13.9 9.7 9.6 14 5.3 18.6" />
+    </svg>
+  )
+}
+
+// Hand-circled number used for round markers and podium places
+export function Circled({ n, filled, done, color = '#FFE45C' }) {
+  return (
+    <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+      {filled && <path d="M8 21c-.6-8 6-13.4 13-13 7.6.5 11.7 6.5 11 13-.7 6.7-6.4 11-13 10.6C12.4 31.3 8.4 27 8 21z" fill={color} />}
+      <path {...pen} strokeWidth="2" d="M20.5 6.4C12 5.8 6.2 12 6.6 20.2c.4 7.6 6.6 12.6 14 12.2 7.6-.4 12.9-6.2 12.5-13.3C32.7 11.6 26.8 6.5 19.4 7.4" />
+      <text x="20" y="26.5" textAnchor="middle" fontSize="17" fontWeight="700" fill="currentColor" style={{ fontFamily: 'inherit' }}>{n}</text>
+      {done && <path {...pen} strokeWidth="2.4" d="M9 30.5C15 22 22 14.5 32.5 8.5" />}
+    </svg>
+  )
+}
