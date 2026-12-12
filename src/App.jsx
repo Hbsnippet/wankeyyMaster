@@ -197,7 +197,11 @@ export default function App() {
         setUser(u)
         if (!u) { setProfile(null); return }
         setProfile(undefined)
-        b.me().then(setProfile).catch(() => setProfile(null))
+        b.me().then((p) => {
+          setProfile(p)
+          // Just logged in without a name yet: ask for one right away
+          if (!p) setBoardOpen(true)
+        }).catch(() => setProfile(null))
       })
     }).catch(() => { /* leaderboard unavailable; the toy still works */ })
     return () => unsub()
