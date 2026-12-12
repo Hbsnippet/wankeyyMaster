@@ -187,18 +187,35 @@ export default function App() {
     try { return localStorage.getItem('brinjal-muted') === '1' } catch (_) { return false }
   })
   useEffect(() => { sound.current.setMuted(muted) }, [muted])
-  // Browsers only allow sound after the first tap or click
+  // Browsers only allow sound after a tap. Any tap anywhere turns it on
+  // (iPhone needs the end of the tap, so listen to all of these).
+  const [soundReady, setSoundReady] = useState(false)
+  // Whether sound was already playing when the current tap began (the tap
+  // itself starts sound before the click arrives)
+  const readyAtPress = useRef(false)
   useEffect(() => {
-    const unlock = () => sound.current.unlock()
-    window.addEventListener('pointerdown', unlock)
-    window.addEventListener('keydown', unlock)
+    const events = ['pointerdown', 'touchend', 'click', 'keydown']
+    const unlock = (e) => {
+      // Remember if sound was already playing when this tap began
+      if (e.type === 'pointerdown' || e.type === 'keydown') readyAtPress.current = sound.current.ready()
+      sound.current.unlock()
+    }
+    events.forEach((e) => window.addEventListener(e, unlock, true))
+    const off = sound.current.onReady(setSoundReady)
+    // Coming back to the tab can suspend audio again; the next tap fixes it
+    const onVis = () => { if (!document.hidden) setSoundReady(sound.current.ready()) }
+    document.addEventListener('visibilitychange', onVis)
     return () => {
-      window.removeEventListener('pointerdown', unlock)
-      window.removeEventListener('keydown', unlock)
+      events.forEach((e) => window.removeEventListener(e, unlock, true))
+      document.removeEventListener('visibilitychange', onVis)
+      off()
     }
   }, [])
   const toggleMute = () => {
     sound.current.unlock()
+    // Sound is on but the browser hadn't started it yet: this tap just
+    // starts it, it doesn't mute
+    if (!muted && !readyAtPress.current) { readyAtPress.current = true; return }
     setMuted((m) => {
       try { localStorage.setItem('brinjal-muted', m ? '0' : '1') } catch (_) { /* ignore */ }
       return !m
@@ -429,7 +446,8 @@ export default function App() {
 
 
     const frame = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000)
+      // The first frame can be stamped slightly before "last": never go negative
+      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000))
       last = now
       const s = state.current
       s.t += dt
@@ -747,8 +765,9 @@ export default function App() {
       <header className="topbar">
         <h1 className="wordmark">wankeyy</h1>
         <div className="top-actions">
-        <button className={`sound-btn ${muted ? 'off' : ''}`} onClick={toggleMute}
-          aria-label={muted ? 'Sound off. Turn sound on' : 'Sound on. Turn sound off'} aria-pressed={!muted}>
+        <button className={`sound-btn ${muted ? 'off' : ''} ${!muted && !soundReady ? 'waiting' : ''}`}
+          onClick={toggleMute} aria-pressed={!muted}
+          aria-label={muted ? 'Sound off. Turn sound on' : soundReady ? 'Sound on. Turn sound off' : 'Tap to start sound'}>
           <Speaker muted={muted} />
         </button>
         {leaderboardEnabled && (

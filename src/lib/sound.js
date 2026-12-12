@@ -1,8 +1,8 @@
 // All sounds are made live with the Web Audio API: no sound files to load.
 //
 //   slosh  – a soft, quiet squish while you shake hard
-//   gush   – a thick, deep pulsing spray while it bursts, with a heavy
-//            squirt and thump on every spurt
+//   gush   – a soft, low wet bed while it bursts, with a gloopy
+//            "doo-whaa" glug on every spurt and little bubbles between
 //   plip   – a soft, low plop each time a drop lands on the bottom of the screen
 //
 // Browsers only allow sound after a tap, so nothing plays until unlock()
@@ -15,11 +15,15 @@ export function createSound() {
   let lastPlip = 0
   let plipsThisSecond = 0
   let plipWindow = 0
+  const listeners = new Set()
+  const ready = () => !!ctx && ctx.state === 'running'
+  const emit = () => listeners.forEach((cb) => cb(ready()))
 
   const build = () => {
     const AC = window.AudioContext || window.webkitAudioContext
     if (!AC) return false
     ctx = new AC()
+    ctx.onstatechange = emit
     master = ctx.createGain()
     master.gain.value = muted ? 0 : 0.9
     // Gentle limiter so the thick burst never crackles on phone speakers
@@ -72,11 +76,26 @@ export function createSound() {
   }
 
   return {
-    // Call from a tap/click. Safe to call many times.
+    // Call from a tap/click. Safe to call many times. iPhone only starts
+    // audio from a real tap (touchend/click), and can also leave it
+    // "interrupted" (after a call or switching apps), so always try resume
+    // and play one silent sample to kick it awake.
     unlock() {
       if (!ctx && !build()) return
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+      if (ctx.state !== 'running') ctx.resume().then(emit, () => {})
+      try {
+        const b = ctx.createBuffer(1, 1, ctx.sampleRate)
+        const src = ctx.createBufferSource()
+        src.buffer = b
+        src.connect(ctx.destination)
+        src.start(0)
+      } catch (_) { /* ignore */ }
+      emit()
     },
+
+    // true once the browser lets sound play
+    ready,
+    onReady(cb) { listeners.add(cb); return () => listeners.delete(cb) },
 
     setMuted(m) {
       muted = m
@@ -100,44 +119,61 @@ export function createSound() {
       slosh.gain.setTargetAtTime(Math.pow(level, 2) * 0.14, now, 0.08)
 
       // Spray: follows the spurts, darker and thinner for the blood round
-      const g = flow * (0.3 + 0.7 * spurt) * power * (blood ? 0.35 : 0.6)
-      gush.gain.setTargetAtTime(g, now, 0.03)
-      gushFilter.frequency.setTargetAtTime((blood ? 400 : 450) + 650 * spurt, now, 0.03)
-      body.gain.setTargetAtTime(flow * (0.4 + 0.6 * spurt) * power * (blood ? 0.6 : 1.3), now, 0.04)
-      bodyFilter.frequency.setTargetAtTime(90 + 110 * spurt, now, 0.04)
+      // Kept low: a soft wet bed under the gloopy glugs
+      const g = flow * (0.3 + 0.7 * spurt) * power * (blood ? 0.12 : 0.18)
+      gush.gain.setTargetAtTime(g, now, 0.04)
+      gushFilter.frequency.setTargetAtTime((blood ? 350 : 400) + 400 * spurt, now, 0.04)
+      body.gain.setTargetAtTime(flow * (0.4 + 0.6 * spurt) * power * (blood ? 0.2 : 0.3), now, 0.05)
+      bodyFilter.frequency.setTargetAtTime(90 + 90 * spurt, now, 0.05)
+
+      // Little bubbly glugs in between the spurts
+      if (flow > 0.15 && Math.random() < 0.09 * flow) {
+        this.glug(0.25 * flow * power, blood, 0.55 + Math.random() * 0.5)
+      }
     },
 
-    // A short "squirt" at the start of each spurt
+    // One spurt: a gloopy "doo-whaa" glug. A bubbly resonance that slides
+    // up then back down, like thick liquid pushing out.
     squirt(power = 1, blood = false) {
+      this.glug(0.42 * power, blood, 1)
+    },
+
+    glug(level = 0.3, blood = false, size = 1) {
       if (!ctx || ctx.state !== 'running' || muted) return
       const now = ctx.currentTime
+      const len = 0.16 + 0.18 * size
+      const low = (blood ? 170 : 220) / Math.sqrt(size) * (0.9 + Math.random() * 0.2)
       const src = ctx.createBufferSource()
       src.buffer = noise
       const f = ctx.createBiquadFilter()
-      f.type = 'lowpass'
-      f.Q.value = 5
-      f.frequency.setValueAtTime(blood ? 700 : 1100, now)
-      f.frequency.exponentialRampToValueAtTime(blood ? 150 : 180, now + 0.32)
+      f.type = 'bandpass'
+      f.Q.value = 7
+      // "doo" ... rising "whaa" ... falling back
+      f.frequency.setValueAtTime(low, now)
+      f.frequency.exponentialRampToValueAtTime(low * 2.6, now + len * 0.45)
+      f.frequency.exponentialRampToValueAtTime(low * 1.2, now + len)
       const g = ctx.createGain()
       g.gain.setValueAtTime(0.0001, now)
-      g.gain.exponentialRampToValueAtTime(0.85 * power, now + 0.02)
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36)
+      g.gain.exponentialRampToValueAtTime(level, now + 0.03)
+      g.gain.setTargetAtTime(level * 0.7, now + 0.05, len * 0.3)
+      g.gain.exponentialRampToValueAtTime(0.0001, now + len)
       src.connect(f).connect(g).connect(master)
       src.start(now, Math.random() * 1.5)
-      src.stop(now + 0.4)
+      src.stop(now + len + 0.05)
 
-      // Low "thump" so each spurt feels heavy
+      // A soft rounded tone that follows the same slide, so it sounds gloopy
       const o = ctx.createOscillator()
       o.type = 'sine'
-      o.frequency.setValueAtTime(blood ? 120 : 95, now)
-      o.frequency.exponentialRampToValueAtTime(45, now + 0.2)
+      o.frequency.setValueAtTime(low * 0.5, now)
+      o.frequency.exponentialRampToValueAtTime(low * 1.3, now + len * 0.45)
+      o.frequency.exponentialRampToValueAtTime(low * 0.6, now + len)
       const og = ctx.createGain()
       og.gain.setValueAtTime(0.0001, now)
-      og.gain.exponentialRampToValueAtTime(0.5 * power, now + 0.01)
-      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.22)
+      og.gain.exponentialRampToValueAtTime(level * 0.35, now + 0.03)
+      og.gain.exponentialRampToValueAtTime(0.0001, now + len)
       o.connect(og).connect(master)
       o.start(now)
-      o.stop(now + 0.25)
+      o.stop(now + len + 0.05)
     },
 
     // A drop landing: a soft, low "plop" (deep falling tone + muffled
