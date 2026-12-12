@@ -3,7 +3,7 @@
 //   slosh  – a soft, quiet squish while you shake hard
 //   gush   – a thick, deep pulsing spray while it bursts, with a heavy
 //            squirt and thump on every spurt
-//   plip   – a tiny drip each time a drop lands on the bottom of the screen
+//   plip   – a soft, low plop each time a drop lands on the bottom of the screen
 //
 // Browsers only allow sound after a tap, so nothing plays until unlock()
 // is called from a tap or click.
@@ -140,28 +140,47 @@ export function createSound() {
       o.stop(now + 0.25)
     },
 
-    // A drop landing: a quick falling "plip". Limited so a flood of drops
-    // doesn't turn into noise.
+    // A drop landing: a soft, low "plop" (deep falling tone + muffled
+    // splat), not a high ping. Limited so a flood of drops stays calm.
     plip(size = 3, blood = false) {
       if (!ctx || ctx.state !== 'running' || muted) return
       const t = performance.now()
       if (t - plipWindow > 1000) { plipWindow = t; plipsThisSecond = 0 }
-      if (plipsThisSecond > 14 || t - lastPlip < 45) return
+      if (plipsThisSecond > 8 || t - lastPlip < 70) return
       plipsThisSecond++
       lastPlip = t
       const now = ctx.currentTime
+      const big = Math.min(1, size / 6)
+
+      // Deep body of the drop
       const o = ctx.createOscillator()
       o.type = 'sine'
-      const top = (blood ? 700 : 1100) + Math.random() * 900 - size * 40
+      const top = (blood ? 150 : 210) + Math.random() * 70 - big * 50
       o.frequency.setValueAtTime(top, now)
-      o.frequency.exponentialRampToValueAtTime(top * 0.35, now + 0.07)
-      const g = ctx.createGain()
-      g.gain.setValueAtTime(0.0001, now)
-      g.gain.exponentialRampToValueAtTime(0.16, now + 0.005)
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09)
-      o.connect(g).connect(master)
+      o.frequency.exponentialRampToValueAtTime(top * 0.5, now + 0.12)
+      const og = ctx.createGain()
+      og.gain.setValueAtTime(0.0001, now)
+      og.gain.exponentialRampToValueAtTime(0.22 + big * 0.12, now + 0.012)
+      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.16)
+      o.connect(og).connect(master)
       o.start(now)
-      o.stop(now + 0.1)
+      o.stop(now + 0.18)
+
+      // Wet, muffled splat on top
+      const n = ctx.createBufferSource()
+      n.buffer = noise
+      const f = ctx.createBiquadFilter()
+      f.type = 'lowpass'
+      f.Q.value = 1
+      f.frequency.setValueAtTime(900, now)
+      f.frequency.exponentialRampToValueAtTime(250, now + 0.08)
+      const ng = ctx.createGain()
+      ng.gain.setValueAtTime(0.0001, now)
+      ng.gain.exponentialRampToValueAtTime(0.12 + big * 0.08, now + 0.006)
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.09)
+      n.connect(f).connect(ng).connect(master)
+      n.start(now, Math.random() * 1.5)
+      n.stop(now + 0.1)
     },
   }
 }
