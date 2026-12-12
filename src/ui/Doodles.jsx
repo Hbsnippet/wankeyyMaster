@@ -13,6 +13,18 @@ export function Trophy(props) {
   )
 }
 
+// Little hand-drawn speaker: sound waves when on, a cross when muted
+export function Speaker({ muted, ...props }) {
+  return (
+    <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" {...props}>
+      <path {...pen} d="M5.4 12.6c1.9-.3 3.8-.2 5.6-.2l5.9-5.2c.4 6 .5 11.7.1 17.7l-6-5c-1.9.1-3.7.1-5.6-.2-.4-2.4-.4-4.8 0-7.1z" />
+      {muted
+        ? <path {...pen} d="M20.8 12.4c2.2 2.3 4.3 4.6 6.4 7M27 12.2c-2.1 2.4-4.1 4.8-6.3 7.3" />
+        : <path {...pen} d="M20.6 12.1c1.6 2.2 1.7 5.6-.1 7.9M23.9 9c3.4 3.8 3.5 10.2.1 14" />}
+    </svg>
+  )
+}
+
 export function CloseX(props) {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" {...props}>

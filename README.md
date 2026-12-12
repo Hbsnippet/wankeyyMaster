@@ -30,6 +30,16 @@ After round 4 it's game over; tap to play again from round 1.
 
 Tap a colour dot at the top, or swipe left or right anywhere on the screen, to change the brinjal: **Purple**, **Yellow**, **Black** and **Veiny** (realistic raised veins). Your choice is remembered on that device.
 
+### Sound
+
+All sounds are made live in the browser with the Web Audio API (no sound files):
+
+- **Shaking:** a wet, squishy slosh that gets louder the harder you shake.
+- **Bursting:** a pulsing spray with a squirt on every spurt. The blood round sounds thinner.
+- **Landing:** little drip sounds as drops hit the bottom of the screen.
+
+The round speaker button at the top right mutes and unmutes. The choice is remembered on that device. Phones only play sound after the first tap, and an iPhone on silent mode stays silent.
+
 ### Leaderboard
 
 Players log in (Google, and optionally X), pick a name, and every round they finish adds to their score. The leaderboard ranks everyone by rounds finished. Only the chosen name is shown, never an email.
@@ -94,15 +104,22 @@ wankeyyMaster/
 ├── index.html        # page shell + 🍆 favicon
 ├── package.json      # React 18 + Vite
 ├── vite.config.js    # Vite + React plugin
+├── public/
+│   ├── privacy.html  # privacy policy (needed for Google login)
+│   └── terms.html    # terms of use
 ├── src/
 │   ├── main.jsx      # mounts <App /> into the page
 │   ├── App.jsx       # motion detection, vibration, rounds, liquid spray
 │   ├── Brinjal.jsx   # the brinjal drawing and its colour skins
+│   ├── styles.css    # notebook doodle look, layout, meter bar
 │   ├── ui/           # leaderboard sheet, hand-drawn icons
-│   └── lib/          # login + leaderboard (Supabase, or a demo stand-in)
+│   └── lib/
+│       ├── sound.js          # slosh, squirt and drip sounds (made live, no files)
+│       ├── backend.js        # picks Supabase or the demo leaderboard
+│       ├── supabaseBackend.js
+│       └── demoBackend.js
 ├── supabase/
 │   └── schema.sql    # leaderboard tables and rules, run once in Supabase
-│   └── styles.css    # full-screen layout, meter bar
 └── README.md
 ```
 

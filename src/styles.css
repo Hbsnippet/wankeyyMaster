@@ -99,6 +99,17 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: n
   box-shadow: 3px 3px 0 var(--ink);
 }
 .board-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.top-actions { display: flex; align-items: center; gap: 10px; }
+/* Round sticker-style mute toggle */
+.sound-btn {
+  width: 42px; height: 42px; display: grid; place-items: center;
+  border: 2px solid var(--ink); border-radius: 50% 46% 52% 48% / 48% 52% 46% 50%;
+  background: var(--yellow); color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  transform: rotate(-4deg);
+}
+.sound-btn.off { background: var(--paper); color: var(--ink-soft); }
+.sound-btn:active { transform: rotate(-4deg) translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
 
 /* ---- Colour swatches ---- */
 .swatches {
@@ -193,6 +204,8 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: n
 @media (max-width: 380px) {
   .board-label { display: none; }
   .board-btn { padding: 4px 10px; }
+  .sound-btn { width: 38px; height: 38px; }
+  .top-actions { gap: 8px; }
   .wordmark { font-size: 30px; }
   .hint { font-size: 23px; }
 }

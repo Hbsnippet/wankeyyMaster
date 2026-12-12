@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Brinjal, { SKINS } from './Brinjal.jsx'
 import LeaderboardSheet from './ui/LeaderboardSheet.jsx'
-import { Trophy, Circled } from './ui/Doodles.jsx'
+import { Trophy, Circled, Speaker } from './ui/Doodles.jsx'
 import { leaderboardEnabled, loadBackend } from './lib/backend.js'
+import { createSound } from './lib/sound.js'
 
 // Each round needs longer motion, gives a shorter burst, and round 4 ends
 // with a little red instead of white.
@@ -178,6 +179,31 @@ export default function App() {
     try { return localStorage.getItem('brinjal-skin') || SKINS[0].id } catch (_) { return SKINS[0].id }
   })
   const [skinFlash, setSkinFlash] = useState(null)
+
+  // Sound: made live in the browser, remembered on/off per device
+  const sound = useRef(null)
+  if (!sound.current) sound.current = createSound()
+  const [muted, setMuted] = useState(() => {
+    try { return localStorage.getItem('brinjal-muted') === '1' } catch (_) { return false }
+  })
+  useEffect(() => { sound.current.setMuted(muted) }, [muted])
+  // Browsers only allow sound after the first tap or click
+  useEffect(() => {
+    const unlock = () => sound.current.unlock()
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('keydown', unlock)
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [])
+  const toggleMute = () => {
+    sound.current.unlock()
+    setMuted((m) => {
+      try { localStorage.setItem('brinjal-muted', m ? '0' : '1') } catch (_) { /* ignore */ }
+      return !m
+    })
+  }
   const flashTimer = useRef(0)
 
   // Leaderboard / login
@@ -579,12 +605,27 @@ export default function App() {
           p.vy = -Math.abs(p.vy) * 0.15
           p.vx *= 0.9
           resting = true
+          // First touch down: a little drip sound for the bigger drops
+          if (!p.landed) { p.landed = true; if (p.r > 2.2) sound.current.plip(p.r, p.blood) }
         }
         p.life -= dt * (resting ? 0.22 : 0.05)
         const gone = p.y < -60 || p.y > h + 60 || p.x < -60 || p.x > w + 60
         if (p.life <= 0 || gone) ps.splice(i, 1)
       }
       drawLiquid(ctx, liquid, ps, w, h, anyBlood)
+
+      // Sound follows what's on screen
+      const wave = Math.sin(s.t * 9)
+      if (s.bursting && wave > 0 && (s.lastWave ?? 0) <= 0) sound.current.squirt(s.power, s.blood)
+      s.lastWave = wave
+      sound.current.update({
+        shake: s.phase === 'charge' && moving ? s.intensity : s.intensity * 0.3,
+        flow,
+        spurt: Math.pow(Math.max(0, wave), 2),
+        power: s.power,
+        t: s.t,
+        blood: s.blood,
+      })
 
       // Motion level fades when the phone goes still
       s.intensity = Math.max(0, s.intensity - dt * 0.5)
@@ -609,6 +650,7 @@ export default function App() {
   // permission popup, and Android only allows vibration, from a full tap.
   const onTap = () => {
     const s = state.current
+    sound.current.unlock()
     if (performance.now() - s.swipedAt < 400) return // that was a swipe
     if (s.phase === 'over') {
       // Play again from round 1
@@ -704,12 +746,18 @@ export default function App() {
 
       <header className="topbar">
         <h1 className="wordmark">wankeyy</h1>
+        <div className="top-actions">
+        <button className={`sound-btn ${muted ? 'off' : ''}`} onClick={toggleMute}
+          aria-label={muted ? 'Sound off. Turn sound on' : 'Sound on. Turn sound off'} aria-pressed={!muted}>
+          <Speaker muted={muted} />
+        </button>
         {leaderboardEnabled && (
           <button className="board-btn" onClick={() => setBoardOpen(true)} aria-label="Leaderboard">
             <Trophy />
             <span className={profile ? '' : 'board-label'}>{profile ? `#${profile.rank}` : 'Leaderboard'}</span>
           </button>
         )}
+        </div>
       </header>
 
       <div className="swatches">
