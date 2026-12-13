@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { CloseX, Circled } from './Doodles.jsx'
 import { providers, providerLabel } from '../lib/backend.js'
+import { inAppName, openInBrowser, copyLink } from '../lib/inApp.js'
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const MEDAL = ['#FFE45C', '#DCE3EF', '#F7C590']
@@ -10,6 +11,8 @@ export default function LeaderboardSheet({ open, onClose, backend, user, profile
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const onCopy = async () => { if (await copyLink()) setCopied(true) }
   const panel = useRef(null)
 
   // Load the board whenever it's opened by someone with a name
@@ -52,6 +55,20 @@ export default function LeaderboardSheet({ open, onClose, backend, user, profile
     body = (
       <>
         <p className="sheet-lead">Log in to see the leaderboard and get your rounds on it.</p>
+        {inAppName && (
+          <div className="inapp-note" role="note">
+            <p>
+              You're in the <b>{inAppName}</b> app's browser. It forgets your login when you close it,
+              and Google may not let you sign in here.
+            </p>
+            <div className="inapp-actions">
+              <button className="doodle-btn small" onClick={() => { if (!openInBrowser()) onCopy() }}>
+                Open in browser
+              </button>
+              <button className="text-btn" onClick={onCopy}>{copied ? 'Link copied ✓' : 'Copy link'}</button>
+            </div>
+          </div>
+        )}
         <div className="login-buttons">
           {providers.map((p) => (
             <button key={p} className="doodle-btn" onClick={() => backend.signIn(p)}>

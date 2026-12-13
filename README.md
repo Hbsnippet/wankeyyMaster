@@ -74,6 +74,8 @@ The anon key is meant to be public; the rules in `schema.sql` are what protect t
 
 To try the leaderboard locally without Supabase: `VITE_LEADERBOARD_DEMO=1 npm run dev` (uses made-up players, stored in your browser).
 
+**Staying logged in:** the login is saved in the browser and renews itself. The browser also remembers which Google account was used (on that device only), so the next login skips Google's account picker. If the site is opened inside the X, Instagram or Facebook app, the login sheet suggests opening it in the phone's normal browser, because those app browsers forget logins when closed and Google often blocks sign-in there.
+
 ### Visitor stats
 
 The site includes Vercel Web Analytics. To see visitors, countries, devices and where they came from, open the project on Vercel, go to the **Analytics** tab and press **Enable**. It counts from the moment it's enabled.
