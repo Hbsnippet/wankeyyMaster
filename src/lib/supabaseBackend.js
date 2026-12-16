@@ -99,6 +99,13 @@ export function create(url, key) {
     async recordRound(n) {
       return one(await sb.rpc('record_round', { round_no: n }))
     },
+    // This week's board. Fails if the database update (schema.sql) hasn't
+    // been run yet; the sheet then falls back to the all-time board.
+    async weekly(limit = 50) {
+      const { data, error } = await sb.rpc('weekly_top', { lim: limit })
+      if (error) throw new Error(error.message)
+      return data
+    },
     async top(limit = 50) {
       const { data, error } = await sb
         .from('players')

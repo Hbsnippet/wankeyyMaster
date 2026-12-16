@@ -35,6 +35,8 @@ Round 1 it stands up firm. After each round it goes a bit more limp: the body dr
 Tap a dot at the top, or swipe left or right anywhere on the screen, to change it. Your choice is remembered on that device.
 
 - **Veiny**, in six colours: **Purple**, **Brown**, **Pink**, **Tan**, **Black** and **Blue**. Each has raised, realistic veins tinted to suit the skin tone.
+**Locked until 10 rounds:** Rainbow Glitter, Rose, Purple Rose and Wand show a padlock until you've finished 10 rounds (counted on that phone, or on your leaderboard account, whichever is more). The line under the dots says how many rounds are left.
+
 - **Rainbow Glitter ✨**: a veiny brinjal with flowing rainbow colours, a holographic sheen and twinkling sparkles in the skin. When it bursts, a shower of glitter in every colour sprays out with the liquid, flutters down and keeps sparkling where it lands.
 - **Rose** and **Purple Rose**: a rose-bud toy with flared petals, a tongue on top, glowing buttons, a gold collar and a curly stem.
 - **Wand**: a pink massage wand with a round head, grip ribs, buttons and a gold end cap.
@@ -42,6 +44,12 @@ Tap a dot at the top, or swipe left or right anywhere on the screen, to change i
 The veiny brinjals droop and age through the 4 rounds and spray from the tip.
 
 The toys (Rose, Purple Rose, Wand) never droop or tire: every round is 10 seconds of motion, with no limit on rounds. They gush clear water in a heavy, uneven flow with sudden surges and splashes. Each toy round counts as one round on the leaderboard.
+
+### Sharing and challenges
+
+The pink share button at the top opens a share sheet: the phone's own share menu, **X**, **WhatsApp**, **Telegram**, **Facebook**, **Reddit** or copy link. After you finish a round a **Challenge a friend** button appears. It shares a link like `wankerrr.vercel.app/?c=YourName&r=3`, and whoever opens it sees "YourName challenged you: last 3 rounds!". Once they beat it, it says so and offers to send it back.
+
+Links show a preview card (picture, title and description) in WhatsApp, X, Telegram, Facebook and Discord. The picture is [`public/og.png`](public/og.png) (1200 × 630). Apps cache previews, so after changing it, X's and Facebook's card checkers can refresh them.
 
 ### Sound
 
@@ -55,7 +63,7 @@ The round speaker button at the top right mutes and unmutes. The choice is remem
 
 ### Leaderboard
 
-Players log in (Google, and optionally X), pick a name, and every round they finish adds to their score. The leaderboard ranks everyone by rounds finished. Only the chosen name is shown, never an email.
+Players log in (Google, and optionally X), pick a name, and every round they finish adds to their score. The leaderboard has two tabs: **This week** (rounds finished since Monday midnight, India time; it starts fresh every week by itself) and **All time**. Only the chosen name is shown, never an email.
 
 The database refuses rounds that arrive faster than the game allows, so scores can't be pumped by calling the API in a loop. Nobody can edit scores directly.
 
@@ -80,6 +88,8 @@ The leaderboard button only appears once it's set up. Setup takes about 15 minut
    Then redeploy (Deployments → ⋯ → Redeploy).
 
 The anon key is meant to be public; the rules in `schema.sql` are what protect the data. Never put the `service_role` key in Vercel.
+
+**Updating an existing setup:** when `schema.sql` changes (for example, the weekly board), paste the whole file into the Supabase SQL Editor again and press **Run**. It keeps everyone's scores. Until it's run, the site just shows the all-time board.
 
 To try the leaderboard locally without Supabase: `VITE_LEADERBOARD_DEMO=1 npm run dev` (uses made-up players, stored in your browser).
 

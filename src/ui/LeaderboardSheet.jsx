@@ -6,8 +6,21 @@ import { inAppName, openInBrowser, copyLink } from '../lib/inApp.js'
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const MEDAL = ['#FFE45C', '#DCE3EF', '#F7C590']
 
+// Days until the weekly board starts again (Monday, midnight India time)
+function resetIn() {
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000)
+  const day = ist.getUTCDay() // 0 = Sunday
+  const days = (8 - day) % 7 || 7
+  const hoursLeft = days * 24 - ist.getUTCHours()
+  if (hoursLeft <= 24) return `Resets in ${Math.max(1, hoursLeft)} ${hoursLeft === 1 ? 'hour' : 'hours'}`
+  return `Resets Monday · ${days} ${days === 1 ? 'day' : 'days'} left`
+}
+
 export default function LeaderboardSheet({ open, onClose, backend, user, profile, onProfile }) {
   const [rows, setRows] = useState(null)
+  // Which board: this week (default) or all time
+  const [tab, setTab] = useState('week')
+  const [weekMissing, setWeekMissing] = useState(false)
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -20,9 +33,17 @@ export default function LeaderboardSheet({ open, onClose, backend, user, profile
     if (!open || !backend || !profile) return
     let live = true
     setError('')
-    backend.top(50).then((r) => live && setRows(r)).catch((e) => live && setError(e.message))
+    setRows(null)
+    const load = tab === 'week' && !weekMissing
+      ? backend.weekly(50).catch(() => {
+        // Database not updated for weekly yet: show the all-time board
+        if (live) { setWeekMissing(true); setTab('all') }
+        return null
+      })
+      : backend.top(50)
+    load.then((r) => live && r && setRows(r)).catch((e) => live && setError(e.message))
     return () => { live = false }
-  }, [open, backend, profile])
+  }, [open, backend, profile, tab, weekMissing])
 
   // Esc closes; focus moves into the sheet when it opens
   useEffect(() => {
@@ -94,12 +115,29 @@ export default function LeaderboardSheet({ open, onClose, backend, user, profile
   } else {
     body = (
       <>
-        <p className="sheet-lead">
-          You're <b>#{profile.rank}</b> with {plural(profile.rounds, 'round', 'rounds')}.
-        </p>
+        {!weekMissing && (
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'on' : ''} onClick={() => setTab('week')}>This week</button>
+            <button role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>All time</button>
+          </div>
+        )}
+        {tab === 'week' ? (
+          <>
+            <p className="sheet-lead">
+              {profile.week_rank
+                ? <>This week you're <b>#{profile.week_rank}</b> with {plural(profile.week_rounds, 'round', 'rounds')}.</>
+                : <>No rounds this week yet. Finish one to get on the board.</>}
+            </p>
+            <p className="sheet-note reset">{resetIn()}</p>
+          </>
+        ) : (
+          <p className="sheet-lead">
+            You're <b>#{profile.rank}</b> with {plural(profile.rounds, 'round', 'rounds')}.
+          </p>
+        )}
         {error && <p className="sheet-error" role="alert">{error}</p>}
         {!rows && !error && <p className="sheet-note">Loading…</p>}
-        {rows && rows.length === 0 && <p className="sheet-note">No one's on the board yet. Finish a round to be first.</p>}
+        {rows && rows.length === 0 && <p className="sheet-note">{tab === 'week' ? 'Nobody has played this week yet. Be first!' : "No one's on the board yet. Finish a round to be first."}</p>}
         {rows && rows.length > 0 && (
           <div className="board-head" aria-hidden="true"><span>Name</span><span>Rounds</span></div>
         )}
