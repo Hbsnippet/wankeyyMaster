@@ -47,7 +47,7 @@ The toys (Rose, Purple Rose, Wand) never droop or tire: every round is 10 second
 
 ### Sharing and challenges
 
-The pink share button at the top opens a share sheet: the phone's own share menu, **X**, **WhatsApp**, **Telegram**, **Facebook**, **Reddit** or copy link. After you finish a round a **Challenge a friend** button appears. It shares a link like `wankerrr.vercel.app/?c=YourName&r=3`, and whoever opens it sees "YourName challenged you: last 3 rounds!". Once they beat it, it says so and offers to send it back.
+The pink share button at the top opens a share sheet: the phone's own share menu, **X**, **WhatsApp**, **Telegram**, **Facebook**, **Reddit** or copy link. After you've finished a round, sharing turns into a challenge: it sends a link like `wankerrr.vercel.app/?c=YourName&r=3`, and whoever opens it sees "YourName challenged you: last 3 rounds!". Once they beat it, it says so and offers to send it back.
 
 Links show a preview card (picture, title and description) in WhatsApp, X, Telegram, Facebook and Discord. The picture is [`public/og.png`](public/og.png) (1200 × 630). Apps cache previews, so after changing it, X's and Facebook's card checkers can refresh them.
 

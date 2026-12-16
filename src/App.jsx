@@ -926,8 +926,6 @@ export default function App() {
   // Rounds finished in this game, for sharing and challenges
   const gameRounds = isToy ? hud.toyCount || 0 : doneCount
   const beatChallenge = challenge && challenge.rounds > 0 && gameRounds >= challenge.rounds
-  // Buttons on the play area must not also count as a tap on the brinjal
-  const own = { onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onPointerUp: (e) => e.stopPropagation() }
 
   return (
     <>
@@ -951,11 +949,6 @@ export default function App() {
           )}
           <p className="hint" aria-live="polite">{hint}</p>
           {showNote && <p className="save-note">{saveNote}</p>}
-          {gameRounds > 0 && (hud.phase === 'rest' || hud.phase === 'over' || hud.phase === 'charge') && (
-            <button className="share-cta" {...own} onClick={(e) => { e.stopPropagation(); setShareOpen(true) }}>
-              {beatChallenge ? `You beat ${challenge.name}! Brag 📤` : 'Challenge a friend 📤'}
-            </button>
-          )}
           <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
             <div className={`fill ${hud.phase === 'burst' ? (hud.blood ? 'red' : 'pink') : ''}`} style={{ width: `${pct}%` }} />
           </div>
