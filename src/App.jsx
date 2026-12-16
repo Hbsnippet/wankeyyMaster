@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Brinjal, { SKINS, OLD_SKINS } from './Brinjal.jsx'
 import LeaderboardSheet from './ui/LeaderboardSheet.jsx'
-import { Trophy, Circled, Speaker } from './ui/Doodles.jsx'
+import { Trophy, Circled, Speaker, ShareIcon, CloseX } from './ui/Doodles.jsx'
+import ShareSheet from './ui/ShareSheet.jsx'
+import { readChallenge } from './lib/share.js'
 import { leaderboardEnabled, loadBackend } from './lib/backend.js'
 import { createSound } from './lib/sound.js'
 
@@ -295,6 +297,10 @@ export default function App() {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)   // undefined while loading
   const [boardOpen, setBoardOpen] = useState(false)
+  // Sharing: the sheet, and a challenge someone sent us in the link
+  const [shareOpen, setShareOpen] = useState(false)
+  const closeShare = useCallback(() => setShareOpen(false), [])
+  const [challenge, setChallenge] = useState(() => readChallenge())
   const closeBoard = useCallback(() => setBoardOpen(false), [])
   const [saveNote, setSaveNote] = useState('')
   useEffect(() => {
@@ -885,6 +891,11 @@ export default function App() {
   const showNote = (hud.phase === 'rest' || hud.phase === 'over') && saveNote
   // How many rounds are finished, for the circled round markers
   const doneCount = hud.phase === 'rest' || hud.phase === 'over' ? hud.round + 1 : hud.round
+  // Rounds finished in this game, for sharing and challenges
+  const gameRounds = isToy ? hud.toyCount || 0 : doneCount
+  const beatChallenge = challenge && challenge.rounds > 0 && gameRounds >= challenge.rounds
+  // Buttons on the play area must not also count as a tap on the brinjal
+  const own = { onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onPointerUp: (e) => e.stopPropagation() }
 
   return (
     <>
@@ -908,6 +919,11 @@ export default function App() {
           )}
           <p className="hint" aria-live="polite">{hint}</p>
           {showNote && <p className="save-note">{saveNote}</p>}
+          {gameRounds > 0 && (hud.phase === 'rest' || hud.phase === 'over' || hud.phase === 'charge') && (
+            <button className="share-cta" {...own} onClick={(e) => { e.stopPropagation(); setShareOpen(true) }}>
+              {beatChallenge ? `You beat ${challenge.name}! Brag 📤` : 'Challenge a friend 📤'}
+            </button>
+          )}
           <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
             <div className={`fill ${hud.phase === 'burst' ? (hud.blood ? 'red' : 'pink') : ''}`} style={{ width: `${pct}%` }} />
           </div>
@@ -922,6 +938,9 @@ export default function App() {
           onClick={toggleMute} aria-pressed={!muted}
           aria-label={muted ? 'Sound off. Turn sound on' : soundReady ? 'Sound on. Turn sound off' : 'Tap to start sound'}>
           <Speaker muted={muted} />
+        </button>
+        <button className="share-btn" onClick={() => setShareOpen(true)} aria-label="Share">
+          <ShareIcon />
         </button>
         {leaderboardEnabled && (
           <button className="board-btn" onClick={() => setBoardOpen(true)} aria-label="Leaderboard">
@@ -957,6 +976,20 @@ export default function App() {
         <span className="swatch-hint">or swipe ↔</span>
       </div>
       {skinFlash && <p className="skin-flash">{skinFlash}</p>}
+
+      {challenge && (
+        <div className="challenge" role="status">
+          <p>
+            {beatChallenge
+              ? <>🏆 You beat <b>{challenge.name}</b>! Send it back to them.</>
+              : challenge.rounds > 0
+                ? <>🍆 <b>{challenge.name}</b> challenged you: last {challenge.rounds} {challenge.rounds === 1 ? 'round' : 'rounds'}!</>
+                : <>🍆 <b>{challenge.name}</b> sent you this. Shake your phone!</>}
+          </p>
+          <button className="icon-btn" onClick={() => setChallenge(null)} aria-label="Close challenge"><CloseX /></button>
+        </div>
+      )}
+      <ShareSheet open={shareOpen} onClose={closeShare} rounds={gameRounds} name={profile?.nickname} />
 
       <LeaderboardSheet open={boardOpen} onClose={closeBoard} backend={backend}
         user={user} profile={profile} onProfile={setProfile} />

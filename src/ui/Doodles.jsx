@@ -44,3 +44,24 @@ export function Circled({ n, filled, done, color = '#FFE45C' }) {
     </svg>
   )
 }
+
+// Share: a box with an arrow flying out of it
+export function ShareIcon(props) {
+  return (
+    <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" {...props}>
+      <path {...pen} d="M11.4 12.2c-1.9 0-3.6 0-5.2.3-.4 4.6-.3 9.6.2 14 6.3.5 12.9.5 19.3 0 .4-4.5.4-9.2.1-13.9-1.6-.3-3.4-.4-5.2-.4" />
+      <path {...pen} d="M16.2 19.4c-.2-5.2-.1-10.6.3-15.2M11.2 8.6c1.8-1.6 3.4-3.2 5.1-4.9 1.6 1.6 3.4 3.3 5 5" />
+    </svg>
+  )
+}
+
+// Padlock for skins that aren't unlocked yet
+export function Lock(props) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...props}>
+      <path d="M5.4 11.2c4.4-.4 8.8-.4 13.2 0 .4 3.2.4 6.4 0 9.5-4.4.4-8.8.4-13.2 0-.4-3.1-.4-6.3 0-9.5z" fill="#FFE45C" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      <path {...pen} strokeWidth="2" d="M8.2 11c-.3-3.3.6-6.6 3.9-6.7 3.4-.1 4.2 3.2 3.9 6.6" />
+      <path {...pen} strokeWidth="2" d="M12 14.6v2.6" />
+    </svg>
+  )
+}
