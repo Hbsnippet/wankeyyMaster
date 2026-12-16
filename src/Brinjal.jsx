@@ -36,23 +36,27 @@ export const SKINS = [
     veins: { shadow: '#04142e', vein: '#0d2c66', core: '#2f5cb0', hi: '#e2f2ff' },
   },
   {
-    id: 'rainbow', name: 'Rainbow Glitter ✨', shape: 'brinjal', rainbow: true, spray: 'glitter',
+    id: 'rainbow', name: 'Rainbow Glitter ✨', shape: 'brinjal', rainbow: true, spray: 'glitter', locked: true,
     stops: ['#ff5a7a', '#ffd84a', '#7a5cff'], gloss: 0.55,
     veins: { shadow: '#2a0a4a', vein: '#5a2a9a', core: '#c8b4ff', hi: '#ffffff' },
   },
   {
-    id: 'rose', name: 'Rose', shape: 'rose',
+    id: 'rose', name: 'Rose', shape: 'rose', locked: true,
     stops: ['#ff79a6', '#e8265f', '#8c0e36'], gloss: 0.5,
   },
   {
-    id: 'rose-purple', name: 'Purple Rose', shape: 'rose',
+    id: 'rose-purple', name: 'Purple Rose', shape: 'rose', locked: true,
     stops: ['#dc96f7', '#a33fd8', '#5a1888'], gloss: 0.5,
   },
   {
-    id: 'wand', name: 'Wand', shape: 'wand',
+    id: 'wand', name: 'Wand', shape: 'wand', locked: true,
     stops: ['#ffe0ea', '#f4a8c0', '#be6886'], gloss: 0.45,
   },
 ]
+
+// Locked skins open up after this many finished rounds (on this phone, or
+// on the player's leaderboard account, whichever is more)
+export const UNLOCK_ROUNDS = 10
 
 // Old saved choices from before the plain colours were removed
 export const OLD_SKINS = { purple: 'veiny', yellow: 'veiny-tan', black: 'veiny-black' }

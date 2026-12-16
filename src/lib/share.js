@@ -46,7 +46,7 @@ export function targets(text, url) {
   const t = encodeURIComponent(text)
   const u = encodeURIComponent(url)
   return [
-    { id: 'x', label: 'X', href: `https://twitter.com/intent/tweet?text=${t}&url=${u}` },
+    { id: 'x', label: 'Post on X', href: `https://twitter.com/intent/tweet?text=${t}&url=${u}` },
     { id: 'whatsapp', label: 'WhatsApp', href: `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}` },
     { id: 'telegram', label: 'Telegram', href: `https://t.me/share/url?url=${u}&text=${t}` },
     { id: 'facebook', label: 'Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },

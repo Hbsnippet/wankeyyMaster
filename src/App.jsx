@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import Brinjal, { SKINS, OLD_SKINS } from './Brinjal.jsx'
+import Brinjal, { SKINS, OLD_SKINS, UNLOCK_ROUNDS } from './Brinjal.jsx'
 import LeaderboardSheet from './ui/LeaderboardSheet.jsx'
-import { Trophy, Circled, Speaker, ShareIcon, CloseX } from './ui/Doodles.jsx'
+import { Trophy, Circled, Speaker, ShareIcon, CloseX, Lock } from './ui/Doodles.jsx'
 import ShareSheet from './ui/ShareSheet.jsx'
 import { readChallenge } from './lib/share.js'
 import { leaderboardEnabled, loadBackend } from './lib/backend.js'
@@ -234,10 +234,20 @@ export default function App() {
     swipedAt: -1e9,
   })
   const [hud, setHud] = useState({ bar: 0, phase: 'charge', round: 0, blood: false, sensor: 'waiting', toyCount: 0 })
-  const [skin, setSkin] = useState(() => {
+  const [savedSkin, setSkin] = useState(() => {
     try { return pickSkin(localStorage.getItem('brinjal-skin')) } catch (_) { return SKINS[0].id }
   })
   const [skinFlash, setSkinFlash] = useState(null)
+  // Unlocking: rounds finished on this phone, and on the player's account
+  const [localRounds, setLocalRounds] = useState(() => {
+    try { return parseInt(localStorage.getItem('wankeyy-rounds') || '0', 10) || 0 } catch (_) { return 0 }
+  })
+  const [accountRounds, setAccountRounds] = useState(0)
+  const progress = Math.max(localRounds, accountRounds)
+  const unlocked = progress >= UNLOCK_ROUNDS
+  const isLocked = (k) => k.locked && !unlocked
+  // A locked skin that was saved earlier shows the default until it opens up
+  const skin = isLocked(SKINS.find((k) => k.id === savedSkin) || {}) ? SKINS[0].id : savedSkin
   const isToy = (SKINS.find((k) => k.id === skin)?.shape || 'brinjal') !== 'brinjal'
   useEffect(() => {
     const s = state.current
@@ -303,6 +313,7 @@ export default function App() {
   const [challenge, setChallenge] = useState(() => readChallenge())
   const closeBoard = useCallback(() => setBoardOpen(false), [])
   const [saveNote, setSaveNote] = useState('')
+  useEffect(() => { if (profile?.rounds) setAccountRounds(profile.rounds) }, [profile])
   useEffect(() => {
     if (!leaderboardEnabled) return
     let unsub = () => {}
@@ -326,6 +337,11 @@ export default function App() {
   // Called from the game loop each time a round's burst finishes
   const roundDone = useRef(() => {})
   roundDone.current = (n) => {
+    setLocalRounds((c) => {
+      const next = c + 1
+      try { localStorage.setItem('wankeyy-rounds', String(next)) } catch (_) { /* ignore */ }
+      return next
+    })
     if (backend && user && profile) {
       backend.recordRound(n)
         .then((p) => { if (p) setProfile(p); setSaveNote('Saved to the leaderboard') })
@@ -864,17 +880,33 @@ export default function App() {
     const dy = e.clientY - st.y
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5 || performance.now() - st.t > 800) return
     s.swipedAt = performance.now()
-    const i = SKINS.findIndex((k) => k.id === skin)
-    selectSkin(SKINS[(i + (dx < 0 ? 1 : -1) + SKINS.length) % SKINS.length].id)
+    // Swiping skips skins that are still locked
+    const open = SKINS.filter((k) => !isLocked(k))
+    const i = open.findIndex((k) => k.id === skin)
+    selectSkin(open[(i + (dx < 0 ? 1 : -1) + open.length) % open.length].id)
+  }
+  const flash = (text, ms = 1200) => {
+    setSkinFlash(text)
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setSkinFlash(null), ms)
   }
   const selectSkin = (id) => {
     const next = SKINS.find((k) => k.id === id)
+    if (isLocked(next)) {
+      flash(`🔒 ${next.name}: unlocks after ${UNLOCK_ROUNDS} rounds (${progress}/${UNLOCK_ROUNDS})`, 2200)
+      return
+    }
     setSkin(next.id)
     try { localStorage.setItem('brinjal-skin', next.id) } catch (_) { /* ignore */ }
-    setSkinFlash(next.name)
-    clearTimeout(flashTimer.current)
-    flashTimer.current = setTimeout(() => setSkinFlash(null), 1200)
+    flash(next.name)
   }
+  // The moment they open up: celebrate once
+  useEffect(() => {
+    if (!unlocked) return
+    let seen = false
+    try { seen = localStorage.getItem('wankeyy-unlocked') === '1'; localStorage.setItem('wankeyy-unlocked', '1') } catch (_) { /* ignore */ }
+    if (!seen) flash('🔓 Unlocked: Rainbow Glitter, Roses & Wand!', 3500)
+  }, [unlocked])
 
   const pct = Math.round(hud.bar * 100)
   const roundNo = hud.round + 1
@@ -953,8 +985,8 @@ export default function App() {
 
       <div className="swatches">
         {SKINS.map((k) => (
-          <button key={k.id} className={`swatch ${k.id === skin ? 'on' : ''}`} onClick={() => selectSkin(k.id)}
-            aria-label={`${k.name} brinjal`} aria-pressed={k.id === skin}>
+          <button key={k.id} className={`swatch ${k.id === skin ? 'on' : ''} ${isLocked(k) ? 'locked' : ''}`} onClick={() => selectSkin(k.id)}
+            aria-label={isLocked(k) ? `${k.name}, locked until ${UNLOCK_ROUNDS} rounds` : k.name} aria-pressed={k.id === skin}>
             <span style={{ background: k.rainbow
               ? 'conic-gradient(#ff3d6e, #ff9a3c, #ffe14a, #3fe08a, #3ab4ff, #8a5cff, #ff5ad6, #ff3d6e)'
               : `linear-gradient(135deg, ${k.stops[0]}, ${k.stops[1]} 55%, ${k.stops[2]})` }}>
@@ -971,9 +1003,12 @@ export default function App() {
                 )}
               </svg>
             </span>
+            {isLocked(k) && <Lock className="swatch-lock" />}
           </button>
         ))}
-        <span className="swatch-hint">or swipe ↔</span>
+        <span className="swatch-hint">
+          {unlocked ? 'or swipe ↔' : `🔒 ${Math.max(0, UNLOCK_ROUNDS - progress)} more ${UNLOCK_ROUNDS - progress === 1 ? 'round' : 'rounds'} to unlock`}
+        </span>
       </div>
       {skinFlash && <p className="skin-flash">{skinFlash}</p>}
 
