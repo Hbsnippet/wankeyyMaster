@@ -39,7 +39,9 @@ Tap a dot at the top, or swipe left or right anywhere on the screen, to change i
 - **Rose** and **Purple Rose**: a rose-bud toy with flared petals, a tongue on top, glowing buttons, a gold collar and a curly stem.
 - **Wand**: a pink massage wand with a round head, grip ribs, buttons and a gold end cap.
 
-Every skin droops and ages through the rounds and sprays from its tip.
+The veiny brinjals droop and age through the 4 rounds and spray from the tip.
+
+The toys (Rose, Purple Rose, Wand) never droop or tire: every round is 10 seconds of motion, with no limit on rounds. They gush clear water in a heavy, uneven flow with sudden surges and splashes. Each toy round counts as one round on the leaderboard.
 
 ### Sound
 

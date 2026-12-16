@@ -16,6 +16,10 @@ const ROUNDS = [
   { need: 20, burst: 2, power: 0.75, blood: false },
   { need: 25, burst: 1.5, power: 0.45, blood: true },
 ]
+// The toy shapes (rose, wand) never get tired: every round is the same, as
+// many as you like, and they gush water instead of the milky stuff.
+const TOY_ROUND = { need: 10, burst: 5, power: 1, blood: false }
+const roundOf = (s) => (s.toy ? TOY_ROUND : ROUNDS[s.round])
 const REST_SECONDS = 2.5      // pause after each round before the next can start
 const START_THRESHOLD = 0.6   // motion level (0..1) needed to START the timer (a firm move)
 const KEEP_THRESHOLD = 0.38   // motion level needed to KEEP it going once started
@@ -84,11 +88,17 @@ function makeLiquidBuffers() {
   return buf
 }
 
-function drawLiquid(ctx, buf, ps, w, h, blood) {
-  // Colours: [rim r,g,b], [body r,g,b], rim alpha, body alpha
-  const P = blood
-    ? { rim: [96, 6, 16], body: [184, 14, 28], ra: 0.95, ba: 0.86 }
-    : { rim: [158, 164, 184], body: [248, 248, 244], ra: 0.88, ba: 0.63 }
+// Colours: [rim r,g,b], [body r,g,b], rim alpha, body alpha
+const LIQUIDS = {
+  milk: { rim: [158, 164, 184], body: [248, 248, 244], ra: 0.88, ba: 0.63 },
+  blood: { rim: [96, 6, 16], body: [184, 14, 28], ra: 0.95, ba: 0.86 },
+  // Clear water: a blue-tinted edge and a see-through middle
+  water: { rim: [40, 112, 192], body: [196, 228, 255], ra: 0.88, ba: 0.36 },
+}
+
+function drawLiquid(ctx, buf, ps, w, h, kind) {
+  const P = LIQUIDS[kind] || LIQUIDS.milk
+  const blood = kind === 'blood'
   ctx.clearRect(0, 0, w, h)
   if (!ps.length || !buf.img) return
   const { fctx, field, out, octx, img } = buf
@@ -138,29 +148,42 @@ function drawLiquid(ctx, buf, ps, w, h, blood) {
   ctx.drawImage(out, 0, 0, w, h)
 }
 
-// Glitter flakes for the rainbow skin: little tumbling, twinkling bits in
-// every colour, drawn on top of the liquid. They flutter down more slowly
-// than the drops and keep sparkling where they land.
-function drawGlitter(ctx, gs, t) {
+// Glitter for the rainbow skin: chunky, heavy flakes in every colour that
+// tumble, flash as they turn, and pile up where they land. Each colour has a
+// lit face, a normal face and a dark edge so it shows up on the white page.
+const GLITTER_COLOURS = [0, 28, 48, 120, 165, 195, 220, 265, 290, 320].map((h) => ({
+  hi: `hsl(${h}, 100%, 78%)`, mid: `hsl(${h}, 95%, 52%)`, edge: `hsl(${h}, 90%, 28%)`,
+})).concat([
+  { hi: '#fff6c8', mid: '#f2c230', edge: '#7a5600' }, // gold
+  { hi: '#ffffff', mid: '#c9ccd8', edge: '#555a6e' }, // silver
+  { hi: '#fff6c8', mid: '#f2c230', edge: '#7a5600' },
+])
+
+function drawGlitter(ctx, gs, t, dpr) {
   for (const g of gs) {
-    const tw = 0.5 + 0.5 * Math.sin(t * g.tw + g.ph)
-    ctx.globalAlpha = Math.min(1, g.life * 1.4)
-    ctx.setTransform(1, 0, 0, 1, g.x, g.y)
-    ctx.rotate(g.rot)
-    // Flipping flake: its width shrinks and grows as it tumbles
-    const sx = Math.max(0.15, Math.abs(Math.cos(g.rot * 1.7)))
-    ctx.fillStyle = `hsl(${g.hue}, 100%, ${55 + tw * 30}%)`
-    ctx.fillRect(-g.size * sx, -g.size * 0.7, g.size * 2 * sx, g.size * 1.4)
-    // Bright glint now and then
-    if (tw > 0.86) {
-      const k = (tw - 0.86) / 0.14
-      ctx.fillStyle = `rgba(255,255,255,${0.9 * k})`
-      const L = g.size * (1.5 + 2.5 * k)
-      ctx.fillRect(-L, -0.6, L * 2, 1.2)
-      ctx.fillRect(-0.6, -L, 1.2, L * 2)
+    const c = Math.cos(g.rot), sn = Math.sin(g.rot)
+    // Drawn in the flake's own turned frame, at the screen's pixel density
+    ctx.setTransform(dpr * c, dpr * sn, -dpr * sn, dpr * c, dpr * g.x, dpr * g.y)
+    ctx.globalAlpha = Math.min(1, g.life * 2)
+    const col = GLITTER_COLOURS[g.col]
+    // Flipping: the flake looks thinner side-on, and its face flashes bright
+    const flip = Math.cos(t * g.tw + g.ph)
+    const sx = g.size * Math.max(0.3, Math.abs(flip))
+    const sy = g.size * 0.8
+    ctx.fillStyle = col.edge
+    ctx.fillRect(-sx - 0.7, -sy - 0.7, sx * 2 + 1.4, sy * 2 + 1.4)
+    ctx.fillStyle = flip > 0.55 ? col.hi : col.mid
+    ctx.fillRect(-sx, -sy, sx * 2, sy * 2)
+    // A white glint when it faces you
+    if (flip > 0.9) {
+      const k = (flip - 0.9) * 10
+      ctx.fillStyle = '#fff'
+      const L = g.size * (1.2 + 2.2 * k)
+      ctx.fillRect(-L, -0.8, L * 2, 1.6)
+      ctx.fillRect(-0.8, -L, 1.6, L * 2)
     }
   }
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.globalAlpha = 1
 }
 
@@ -184,6 +207,9 @@ export default function App() {
     particles: [],
     glitter: [],        // glitter flakes (rainbow skin)
     sparkly: false,     // the chosen skin sprays glitter
+    toy: false,         // rose/wand: unlimited same-length rounds, water
+    toyCount: 0,        // rounds finished with a toy
+    surge: 0,           // extra gush that comes and goes (water)
     t: 0,
     motionEvents: 0,    // sensor readings received (for the status line)
     sensorsStarted: false,
@@ -205,14 +231,21 @@ export default function App() {
     pointerStart: null, // for swipe detection
     swipedAt: -1e9,
   })
-  const [hud, setHud] = useState({ bar: 0, phase: 'charge', round: 0, blood: false, sensor: 'waiting' })
+  const [hud, setHud] = useState({ bar: 0, phase: 'charge', round: 0, blood: false, sensor: 'waiting', toyCount: 0 })
   const [skin, setSkin] = useState(() => {
     try { return pickSkin(localStorage.getItem('brinjal-skin')) } catch (_) { return SKINS[0].id }
   })
   const [skinFlash, setSkinFlash] = useState(null)
+  const isToy = (SKINS.find((k) => k.id === skin)?.shape || 'brinjal') !== 'brinjal'
   useEffect(() => {
-    state.current.sparkly = SKINS.find((k) => k.id === skin)?.spray === 'glitter'
-  }, [skin])
+    const s = state.current
+    s.sparkly = SKINS.find((k) => k.id === skin)?.spray === 'glitter'
+    if (s.toy !== isToy) {
+      // Switching between a brinjal and a toy starts a fresh game
+      s.toy = isToy
+      Object.assign(s, { round: 0, toyCount: 0, phase: 'charge', progress: 0, active: false, bursting: false, blood: false, power: 1 })
+    }
+  }, [skin, isToy])
 
   // Sound: made live in the browser, remembered on/off per device
   const sound = useRef(null)
@@ -442,8 +475,9 @@ export default function App() {
     let hudTick = 0
     const liquid = makeLiquidBuffers()
 
+    let dpr = 1
     const resize = () => {
-      const dpr = window.devicePixelRatio || 1
+      dpr = window.devicePixelRatio || 1
       canvas.width = window.innerWidth * dpr
       canvas.height = window.innerHeight * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -460,7 +494,7 @@ export default function App() {
       const s = state.current
       s.t += dt
 
-      const R = ROUNDS[s.round]
+      const R = roundOf(s)
       const moving = now - (s.lastRaw || 0) < STOP_GRACE_MS
       if (s.phase === 'charge') {
         // A firm move starts the timer, normal motion keeps it going
@@ -491,8 +525,10 @@ export default function App() {
           s.progress = 0
           s.active = false
           if (navigator.vibrate) navigator.vibrate(0)
-          roundDone.current(s.round + 1)
-          if (s.round < ROUNDS.length - 1) {
+          if (s.toy) s.toyCount += 1
+          // Toy rounds count as round 1 on the leaderboard (10 s each)
+          roundDone.current(s.toy ? 1 : s.round + 1)
+          if (s.toy || s.round < ROUNDS.length - 1) {
             s.phase = 'rest'
             s.restUntil = now + REST_SECONDS * 1000
           } else {
@@ -500,7 +536,7 @@ export default function App() {
           }
         }
       } else if (s.phase === 'rest' && now > s.restUntil) {
-        s.round += 1
+        if (!s.toy) s.round += 1
         s.phase = 'charge'
         s.intensity = 0
       }
@@ -581,63 +617,108 @@ export default function App() {
         const ux = Math.sin(rad + tip.angle)
         const uy = -Math.cos(rad + tip.angle)
         const base = Math.atan2(uy, ux)
-        // Spurts: strong pulses about 1.4 times a second
-        const spurt = Math.pow(Math.max(0, Math.sin(s.t * 9)), 2)
-        const strength = flow * (0.35 + 0.65 * spurt) * s.power
         // Highest the jet may reach: stay below the top of the screen
         const maxRise = Math.max(80, oy - 30)
         const vMax = Math.sqrt(2 * GRAVITY * maxRise)
-        // Main jet: a tight stream of drops that melt together on screen
-        const jetCount = Math.round((3 + 3 * spurt) * (s.blood ? 0.45 : 1))
-        for (let i = 0; i < jetCount; i++) {
-          const angle = base + (Math.random() - 0.5) * 0.1 + Math.sin(s.t * 5) * 0.05
-          const speed = vMax * strength * (0.9 + Math.random() * 0.1)
-          s.particles.push({
-            x: ox + (Math.random() - 0.5) * 3,
-            y: oy + (Math.random() - 0.5) * 3,
-            vx: Math.cos(angle) * speed,
-            vy: Math.sin(angle) * speed,
-            r: ((2.5 + 2.5 * spurt) * Math.max(flow, 0.5) + 1.5) * (s.blood ? 0.75 : 1),
-            life: 1,
-            blood: s.blood,
-          })
-        }
-        // Loose droplets that fly off the sides of the jet
-        const extra = s.blood ? 0 : Math.round(2 * spurt * flow)
-        for (let i = 0; i < extra; i++) {
-          const angle = base + (Math.random() - 0.5) * 0.6
-          const speed = vMax * strength * (0.55 + Math.random() * 0.35)
-          s.particles.push({
-            x: ox, y: oy,
-            vx: Math.cos(angle) * speed,
-            vy: Math.sin(angle) * speed,
-            r: 1.8 + Math.random() * 2,
-            life: 1,
-            blood: s.blood,
-          })
-        }
-        if (s.particles.length > 1800) s.particles.splice(0, s.particles.length - 1800)
-        // Rainbow skin: a shower of glitter mixed into the jet
-        if (s.sparkly) {
-          const n = Math.round((4 + 10 * spurt) * flow * (s.blood ? 0.5 : 1))
-          for (let i = 0; i < n; i++) {
-            const angle = base + (Math.random() - 0.5) * 0.9
-            const speed = vMax * strength * (0.5 + Math.random() * 0.5)
-            s.glitter.push({
-              x: ox + (Math.random() - 0.5) * 4,
-              y: oy + (Math.random() - 0.5) * 4,
+        const kind = s.blood ? 'blood' : s.toy ? 'water' : 'milk'
+        // How hard it is pushing right now (0..1), used for glitter too
+        let push
+        if (s.toy) {
+          // Water: a heavy, steady gush that is never even. Several uneven
+          // waves add up, with sudden surges now and then.
+          if (s.bursting && Math.random() < dt * 1.8) s.surge = 0.6 + Math.random() * 0.6
+          s.surge = Math.max(0, s.surge - dt * 2.2)
+          const wob = 0.5 + 0.22 * Math.sin(s.t * 4.3) + 0.16 * Math.sin(s.t * 11.7 + 1.3)
+            + 0.12 * Math.sin(s.t * 23.1 + 0.4) + (Math.random() - 0.5) * 0.2
+          push = Math.max(0.2, Math.min(1.3, wob + s.surge * 0.55))
+          const strength = flow * (0.45 + 0.5 * push) * s.power
+          const aim = base + Math.sin(s.t * 2.3) * 0.07 + Math.sin(s.t * 6.1) * 0.05
+          const count = Math.round((7 + 7 * push + 8 * s.surge) * flow)
+          for (let i = 0; i < count; i++) {
+            const angle = aim + (Math.random() - 0.5) * (0.07 + 0.16 * s.surge)
+            const speed = vMax * strength * (0.82 + Math.random() * 0.2)
+            s.particles.push({
+              x: ox + (Math.random() - 0.5) * 5,
+              y: oy + (Math.random() - 0.5) * 5,
               vx: Math.cos(angle) * speed,
               vy: Math.sin(angle) * speed,
-              size: 1.4 + Math.random() * 2.2,
-              hue: Math.random() * 360,
+              r: (3.2 + Math.random() * 2.6 + s.surge * 2.2) * Math.max(flow, 0.5),
+              life: 1,
+              kind,
+            })
+          }
+          // Splashes that break off the sides of the gush
+          const splash = Math.round((1 + 3 * s.surge + 2 * Math.random()) * flow)
+          for (let i = 0; i < splash; i++) {
+            const angle = aim + (Math.random() - 0.5) * 1.1
+            const speed = vMax * strength * (0.4 + Math.random() * 0.5)
+            s.particles.push({
+              x: ox, y: oy,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              r: 1.6 + Math.random() * 2.4,
+              life: 1,
+              kind,
+            })
+          }
+        } else {
+          // Spurts: strong pulses about 1.4 times a second
+          const spurt = Math.pow(Math.max(0, Math.sin(s.t * 9)), 2)
+          push = spurt
+          const strength = flow * (0.35 + 0.65 * spurt) * s.power
+          // Main jet: a tight stream of drops that melt together on screen
+          const jetCount = Math.round((3 + 3 * spurt) * (s.blood ? 0.45 : 1))
+          for (let i = 0; i < jetCount; i++) {
+            const angle = base + (Math.random() - 0.5) * 0.1 + Math.sin(s.t * 5) * 0.05
+            const speed = vMax * strength * (0.9 + Math.random() * 0.1)
+            s.particles.push({
+              x: ox + (Math.random() - 0.5) * 3,
+              y: oy + (Math.random() - 0.5) * 3,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              r: ((2.5 + 2.5 * spurt) * Math.max(flow, 0.5) + 1.5) * (s.blood ? 0.75 : 1),
+              life: 1,
+              kind,
+            })
+          }
+          // Loose droplets that fly off the sides of the jet
+          const extra = s.blood ? 0 : Math.round(2 * spurt * flow)
+          for (let i = 0; i < extra; i++) {
+            const angle = base + (Math.random() - 0.5) * 0.6
+            const speed = vMax * strength * (0.55 + Math.random() * 0.35)
+            s.particles.push({
+              x: ox, y: oy,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              r: 1.8 + Math.random() * 2,
+              life: 1,
+              kind,
+            })
+          }
+        }
+        if (s.particles.length > 1500) s.particles.splice(0, s.particles.length - 1500)
+        // Rainbow skin: a thick shower of heavy glitter mixed into the jet
+        if (s.sparkly) {
+          const n = Math.round((5 + 9 * push) * flow * (s.blood ? 0.5 : 1))
+          const strength = flow * (0.4 + 0.6 * push) * s.power
+          for (let i = 0; i < n; i++) {
+            const angle = base + (Math.random() - 0.5) * 0.7
+            const speed = vMax * strength * (0.55 + Math.random() * 0.45)
+            s.glitter.push({
+              x: ox + (Math.random() - 0.5) * 6,
+              y: oy + (Math.random() - 0.5) * 6,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              size: 2.6 + Math.random() * 2.8,
+              col: (Math.random() * GLITTER_COLOURS.length) | 0,
               rot: Math.random() * 6.28,
-              spin: (Math.random() - 0.5) * 16,
-              tw: 6 + Math.random() * 10,
+              spin: (Math.random() - 0.5) * 14,
+              tw: 4 + Math.random() * 8,
               ph: Math.random() * 6.28,
               life: 1,
             })
           }
-          if (s.glitter.length > 1400) s.glitter.splice(0, s.glitter.length - 1400)
+          if (s.glitter.length > 700) s.glitter.splice(0, s.glitter.length - 700)
         }
       }
 
@@ -645,10 +726,11 @@ export default function App() {
       // the phone is held) and pool along the bottom
       const gy = GRAVITY
       const ps = s.particles
-      let anyBlood = false
+      let kind = 'milk'
       for (let i = ps.length - 1; i >= 0; i--) {
         const p = ps[i]
-        if (p.blood) anyBlood = true
+        if (p.kind === 'blood') kind = 'blood'
+        else if (p.kind === 'water' && kind !== 'blood') kind = 'water'
         p.vy += gy * dt
         p.x += p.vx * dt
         p.y += p.vy * dt
@@ -659,21 +741,23 @@ export default function App() {
           p.vx *= 0.9
           resting = true
           // First touch down: a little drip sound for the bigger drops
-          if (!p.landed) { p.landed = true; if (p.r > 2.2) sound.current.plip(p.r, p.blood) }
+          if (!p.landed) { p.landed = true; if (p.r > 2.2 && Math.random() < (p.kind === 'water' ? 0.25 : 1)) sound.current.plip(p.r, p.kind === 'blood') }
         }
-        p.life -= dt * (resting ? 0.22 : 0.05)
+        p.life -= dt * (resting ? (p.kind === 'water' ? 0.35 : 0.22) : 0.05)
         const gone = p.y < -60 || p.y > h + 60 || p.x < -60 || p.x > w + 60
         if (p.life <= 0 || gone) ps.splice(i, 1)
       }
-      drawLiquid(ctx, liquid, ps, w, h, anyBlood)
+      drawLiquid(ctx, liquid, ps, w, h, kind)
 
       // Glitter: lighter than the drops, so air slows it and it flutters
       const gs = s.glitter
       for (let i = gs.length - 1; i >= 0; i--) {
         const g = gs[i]
-        const drag = Math.exp(-dt * 1.6)
-        g.vx = g.vx * drag + Math.sin(s.t * 3 + g.ph) * 30 * dt
-        g.vy = g.vy * drag + GRAVITY * 0.55 * dt
+        // Heavy flakes: only a little air drag, so they fall nearly like
+        // the drops, with a slight sideways flutter
+        const drag = Math.exp(-dt * 0.5)
+        g.vx = g.vx * drag + Math.sin(s.t * 3 + g.ph) * 18 * dt
+        g.vy = g.vy * drag + GRAVITY * 0.85 * dt
         g.x += g.vx * dt
         g.y += g.vy * dt
         g.rot += g.spin * dt
@@ -682,14 +766,16 @@ export default function App() {
           g.y = h - g.size; g.vy = 0; g.vx *= 0.8; g.spin *= 0.9
           resting = true
         }
-        g.life -= dt * (resting ? 0.12 : 0.04)
+        g.life -= dt * (resting ? 0.09 : 0.03)
         if (g.life <= 0 || g.x < -40 || g.x > w + 40) gs.splice(i, 1)
       }
-      if (gs.length) drawGlitter(ctx, gs, s.t)
+      if (gs.length) drawGlitter(ctx, gs, s.t, dpr)
 
       // Sound follows what's on screen
       const wave = Math.sin(s.t * 9)
-      if (s.bursting && wave > 0 && (s.lastWave ?? 0) <= 0) sound.current.squirt(s.power, s.blood)
+      if (s.bursting && !s.toy && wave > 0 && (s.lastWave ?? 0) <= 0) sound.current.squirt(s.power, s.blood)
+      if (s.bursting && s.toy && s.surge > 0.55 && (s.lastSurge ?? 0) <= 0.55) sound.current.squirt(0.8, false)
+      s.lastSurge = s.surge
       s.lastWave = wave
       sound.current.update({
         shake: s.phase === 'charge' && moving ? s.intensity : s.intensity * 0.3,
@@ -706,9 +792,9 @@ export default function App() {
       hudTick += dt
       if (hudTick > 0.1) {
         hudTick = 0
-        const bar = s.phase === 'burst' ? Math.max(0, s.burstLeft / ROUNDS[s.round].burst)
-          : s.phase === 'charge' ? Math.min(1, s.progress / ROUNDS[s.round].need) : 0
-        setHud((h) => ({ ...h, bar, phase: s.phase, round: s.round, blood: s.blood }))
+        const bar = s.phase === 'burst' ? Math.max(0, s.burstLeft / roundOf(s).burst)
+          : s.phase === 'charge' ? Math.min(1, s.progress / roundOf(s).need) : 0
+        setHud((h) => ({ ...h, bar, phase: s.phase, round: s.round, blood: s.blood, toyCount: s.toyCount }))
       }
       raf = requestAnimationFrame(frame)
     }
@@ -778,13 +864,13 @@ export default function App() {
 
   const pct = Math.round(hud.bar * 100)
   const roundNo = hud.round + 1
-  const need = ROUNDS[hud.round].need
+  const need = isToy ? TOY_ROUND.need : ROUNDS[hud.round].need
   const hint = needsPermission
     ? 'Tap the brinjal, then move your phone'
     : hud.phase === 'burst'
       ? (hud.blood ? 'Uh oh. Nothing left but this 🩸' : 'Bursting 💦')
       : hud.phase === 'rest'
-        ? `Round ${roundNo} done`
+        ? `Round ${isToy ? hud.toyCount || 1 : roundNo} done`
         : hud.phase === 'over'
           ? 'Game over 💀 Tap to play again'
           : `Keep moving for ${need} seconds`
@@ -796,10 +882,13 @@ export default function App() {
     <>
       <div className="stage" onClick={onTap} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
         <div ref={emojiRef} className="brinjal">
-          <Brinjal skin={skin} rounds={doneCount} tipRef={tipRef} />
+          <Brinjal skin={skin} rounds={isToy ? 0 : doneCount} tipRef={tipRef} />
         </div>
         <canvas ref={canvasRef} />
         <div className="hud">
+          {isToy ? (
+            <p className="toy-rounds">Round {(hud.toyCount || 0) + (hud.phase === 'rest' ? 0 : 1)} · no limit ∞</p>
+          ) : (
           <ol className="rounds" aria-label={`Round ${Math.min(roundNo, 4)} of 4`}>
             {ROUNDS.map((r, i) => (
               <li key={i} className={i === hud.round && hud.phase !== 'over' ? 'now' : ''}>
@@ -808,6 +897,7 @@ export default function App() {
               </li>
             ))}
           </ol>
+          )}
           <p className="hint" aria-live="polite">{hint}</p>
           {showNote && <p className="save-note">{saveNote}</p>}
           <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>

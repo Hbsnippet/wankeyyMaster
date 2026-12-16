@@ -246,9 +246,12 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
   const body = bend(shape.body)
   const V = s.veins
   // Old: duller, a little darker, less shine
-  const look = age ? { filter: `saturate(${1 - age * 0.45}) brightness(${1 - age * 0.12})` } : undefined
+  // (the drop shadow sits here, on the still drawing, not on the moving effects)
+  const shadow = 'drop-shadow(3px 5px 0 rgba(35, 40, 92, 0.12))'
+  const look = { filter: age ? `saturate(${1 - age * 0.45}) brightness(${1 - age * 0.12}) ${shadow}` : shadow }
   return (
-    <svg viewBox="0 0 100 200" width="100%" height="100%" overflow="visible" style={look}>
+    <>
+    <svg className="layer" viewBox="0 0 100 200" width="100%" height="100%" overflow="visible" style={look}>
       <defs>
         {/* Side-to-side colour: lit on the left, shadow on the right */}
         <linearGradient id="skin" x1="0" x2="1">
@@ -265,7 +268,6 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
           <stop offset="0.72" stopColor="#3ab4ff" />
           <stop offset="0.9" stopColor="#8a5cff" />
           <stop offset="1" stopColor="#ff5ad6" />
-          <animateTransform attributeName="gradientTransform" type="translate" values="0 0; 0.35 0.5; 0 0" dur="6s" repeatCount="indefinite" />
         </linearGradient>
         {/* Round shading laid over the rainbow */}
         <linearGradient id="shade" x1="0" x2="1">
@@ -273,13 +275,6 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
           <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
           <stop offset="0.6" stopColor="#000" stopOpacity="0" />
           <stop offset="1" stopColor="#1a0030" stopOpacity="0.5" />
-        </linearGradient>
-        {/* Holographic sheen that sweeps across */}
-        <linearGradient id="holo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.5" stopColor="#fff" stopOpacity="0.55" />
-          <stop offset="0.65" stopColor="#fff" stopOpacity="0" />
-          <animateTransform attributeName="gradientTransform" type="translate" values="-1 -1; 1 1" dur="3.2s" repeatCount="indefinite" />
         </linearGradient>
         {/* Rounded ends: a little darker at the tip and the base */}
         <linearGradient id="ends" x1="0" x2="0" y1="0" y2="1">
@@ -397,17 +392,6 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
         )}
         <rect x="0" y="0" width="100" height="200" fill="url(#ends)" opacity={1 - sag / 3} />
         <rect x="-100" y="-100" width="300" height="400" fill="url(#spec)" opacity={1 - age * 0.6} />
-        {s.rainbow && (
-          <>
-            <rect x="-100" y="-100" width="300" height="400" fill="url(#holo)" opacity={1 - age * 0.7} />
-            {/* Glitter baked into the skin, twinkling */}
-            {SPARKLES.map(([x, y, r, delay], i) => {
-              const [px, py] = point(x, y)
-              return <path key={i} className="twinkle" d={star(px, py, r)} fill="#fff"
-                style={{ animationDelay: `${delay}s` }} />
-            })}
-          </>
-        )}
       </g>
 
       {/* Long gloss stripes */}
@@ -460,5 +444,28 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
         </>
       )}
     </svg>
+    {s.rainbow && (
+      // Moving shine and twinkling glitter live in their own light layer, so
+      // the heavy textured drawing underneath is not redrawn every frame
+      <svg className="layer fx" viewBox="0 0 100 200" width="100%" height="100%" overflow="visible" aria-hidden="true">
+        <defs>
+          <clipPath id="fxClip"><path d={body} /></clipPath>
+          <linearGradient id="holo" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
+            <stop offset="0.5" stopColor="#fff" stopOpacity="0.5" />
+            <stop offset="0.65" stopColor="#fff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <g clipPath="url(#fxClip)" opacity={1 - age * 0.6}>
+          <rect className="holo" x="-60" y="-60" width="220" height="320" fill="url(#holo)" />
+          {SPARKLES.map(([x, y, r, delay], i) => {
+            const [px, py] = point(x, y)
+            return <path key={i} className="twinkle" d={star(px, py, r)} fill="#fff"
+              style={{ animationDelay: `${delay}s` }} />
+          })}
+        </g>
+      </svg>
+    )}
+    </>
   )
 }
