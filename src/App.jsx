@@ -601,22 +601,30 @@ export default function App() {
       if (!s.bursting) s.taper = Math.max(0, s.taper - dt / 1.6)
       const flow = s.bursting ? 1 : s.taper
       if (flow > 0 && el && s.pose) {
-        const { x, y, r, swell } = s.pose
-        const cx = el.offsetLeft + el.offsetWidth / 2 + x
-        const cy = el.offsetTop + el.offsetHeight / 2 + y
-        const rad = (r * Math.PI) / 180
-        // Where the tip is in the (possibly drooping) drawing: viewBox is
-        // 100 x 200, centred on the element
-        const tip = tipRef.current || { x: 50, y: 6, angle: 0 }
-        const lx = ((tip.x - 50) / 100) * el.offsetWidth * swell
-        const ly = ((tip.y - 100) / 200) * el.offsetHeight * swell
-        const cos = Math.cos(rad), sin = Math.sin(rad)
-        const ox = cx + lx * cos - ly * sin
-        const oy = cy + lx * sin + ly * cos
-        // The jet leaves along the tip's direction, turned with the brinjal
-        const ux = Math.sin(rad + tip.angle)
-        const uy = -Math.cos(rad + tip.angle)
-        const base = Math.atan2(uy, ux)
+        // Where the tip really is on screen: read from the markers drawn at
+        // the tip, so the spray always starts exactly at the end, whatever
+        // the shape, droop, size or screen
+        let ox, oy, base
+        const ma = el.querySelector('.tip-a')
+        const mb = el.querySelector('.tip-b')
+        if (ma && mb) {
+          const A = ma.getBoundingClientRect(), Bm = mb.getBoundingClientRect()
+          ox = A.left + A.width / 2
+          oy = A.top + A.height / 2
+          base = Math.atan2(oy - (Bm.top + Bm.height / 2), ox - (Bm.left + Bm.width / 2))
+        } else {
+          const { x, y, r, swell } = s.pose
+          const cx = el.offsetLeft + el.offsetWidth / 2 + x
+          const cy = el.offsetTop + el.offsetHeight / 2 + y
+          const rad = (r * Math.PI) / 180
+          const tip = tipRef.current || { x: 50, y: 6, angle: 0 }
+          const lx = ((tip.x - 50) / 100) * el.offsetWidth * swell
+          const ly = ((tip.y - 100) / 200) * el.offsetHeight * swell
+          const cos = Math.cos(rad), sin = Math.sin(rad)
+          ox = cx + lx * cos - ly * sin
+          oy = cy + lx * sin + ly * cos
+          base = Math.atan2(-Math.cos(rad + tip.angle), Math.sin(rad + tip.angle))
+        }
         // Highest the jet may reach: stay below the top of the screen
         const maxRise = Math.max(80, oy - 30)
         const vMax = Math.sqrt(2 * GRAVITY * maxRise)

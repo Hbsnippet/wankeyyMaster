@@ -242,6 +242,10 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
   const age = useEased(AGE[level])
   const { path: bend, point, tip } = makeBend(sag)
   const [specX, specY] = point(36, 24)
+  // Two invisible markers on the centre line: right at the tip, and a little
+  // behind it. The game reads where they really are on screen to aim the spray.
+  const [tipAx, tipAy] = point(50, TIP_Y)
+  const [tipBx, tipBy] = point(50, TIP_Y + 12)
   if (tipRef) tipRef.current = tip
   const body = bend(shape.body)
   const V = s.veins
@@ -443,6 +447,8 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
           <path d="M36 172 C38 180 42 184 46 186" stroke="#fff" strokeOpacity=".55" strokeWidth="1.6" fill="none" strokeLinecap="round" />
         </>
       )}
+      <circle className="tip-a" cx={tipAx} cy={tipAy} r="0.5" fill="none" />
+      <circle className="tip-b" cx={tipBx} cy={tipBy} r="0.5" fill="none" />
     </svg>
     {s.rainbow && (
       // Moving shine and twinkling glitter live in their own light layer, so
