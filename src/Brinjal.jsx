@@ -1,33 +1,61 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-// Brinjal skins. Swipe left/right on the screen to change.
+// Skins. Tap a dot or swipe left/right on the screen to change.
+//   shape: which drawing to use (brinjal, rose, wand)
+//   veins: raised veins, with their own colours for that skin tone
+//   spray: 'glitter' adds sparkly flakes to the burst
+const VEIN_COOL = { shadow: '#1d0630', vein: '#4a3790', core: '#7462c4', hi: '#efe2ff' }
 export const SKINS = [
   {
-    id: 'purple',
-    name: 'Purple',
-    stops: ['#c57be8', '#8e3fc0', '#4e1a78'],
-    gloss: 0.35,
+    id: 'veiny', name: 'Veiny Purple', shape: 'brinjal',
+    stops: ['#b46ad6', '#7a2fa8', '#3f145f'], gloss: 0.3, veins: VEIN_COOL,
   },
   {
-    id: 'yellow',
-    name: 'Yellow',
-    stops: ['#fff6b0', '#f2c230', '#a8740a'],
-    gloss: 0.5,
+    id: 'veiny-brown', name: 'Veiny Brown', shape: 'brinjal',
+    stops: ['#b07a52', '#74462a', '#3a1f10'], gloss: 0.28,
+    veins: { shadow: '#1a0a03', vein: '#4a2a1a', core: '#6e4a3a', hi: '#f2d6bf' },
   },
   {
-    id: 'black',
-    name: 'Black',
-    stops: ['#5d5866', '#26222c', '#0b090e'],
-    gloss: 0.55,
+    id: 'veiny-pink', name: 'Veiny Pink', shape: 'brinjal',
+    stops: ['#f8c6c6', '#e0909a', '#9a4a58'], gloss: 0.32,
+    veins: { shadow: '#5a1e2c', vein: '#7a5aa8', core: '#a08ad2', hi: '#fff2f4' },
   },
   {
-    id: 'veiny',
-    name: 'Veiny',
-    stops: ['#b46ad6', '#7a2fa8', '#3f145f'],
-    gloss: 0.3,
-    veins: true,
+    id: 'veiny-tan', name: 'Veiny Tan', shape: 'brinjal',
+    stops: ['#f2cc9e', '#cc9260', '#7e4f2a'], gloss: 0.3,
+    veins: { shadow: '#3e2210', vein: '#6c5a8c', core: '#8f80b4', hi: '#fff3e2' },
+  },
+  {
+    id: 'veiny-black', name: 'Veiny Black', shape: 'brinjal',
+    stops: ['#5d5866', '#26222c', '#0b090e'], gloss: 0.5,
+    veins: { shadow: '#000000', vein: '#141018', core: '#3a3446', hi: '#a49eb2' },
+  },
+  {
+    id: 'veiny-blue', name: 'Veiny Blue', shape: 'brinjal',
+    stops: ['#86ccff', '#2f80d8', '#123c7a'], gloss: 0.38,
+    veins: { shadow: '#04142e', vein: '#0d2c66', core: '#2f5cb0', hi: '#e2f2ff' },
+  },
+  {
+    id: 'rainbow', name: 'Rainbow Glitter ✨', shape: 'brinjal', rainbow: true, spray: 'glitter',
+    stops: ['#ff5a7a', '#ffd84a', '#7a5cff'], gloss: 0.55,
+    veins: { shadow: '#2a0a4a', vein: '#5a2a9a', core: '#c8b4ff', hi: '#ffffff' },
+  },
+  {
+    id: 'rose', name: 'Rose', shape: 'rose',
+    stops: ['#ff79a6', '#e8265f', '#8c0e36'], gloss: 0.5,
+  },
+  {
+    id: 'rose-purple', name: 'Purple Rose', shape: 'rose',
+    stops: ['#dc96f7', '#a33fd8', '#5a1888'], gloss: 0.5,
+  },
+  {
+    id: 'wand', name: 'Wand', shape: 'wand',
+    stops: ['#ffe0ea', '#f4a8c0', '#be6886'], gloss: 0.45,
   },
 ]
+
+// Old saved choices from before the plain colours were removed
+export const OLD_SKINS = { purple: 'veiny', yellow: 'veiny-tan', black: 'veiny-black' }
 
 // The body outline, shared by every skin (viewBox 0 0 100 200, tip at top)
 const BODY = 'M50 6 C78 6 82 40 80 80 C78 120 82 150 70 165 L30 165 C18 150 22 120 20 80 C18 40 22 6 50 6 Z'
@@ -162,10 +190,52 @@ function Tapered({ d, w, color, dx = 0, dy = 0, bend }) {
   )
 }
 
+// ---------------------------------------------------------------------------
+// Shapes. Each is drawn in the same 100 x 200 box with the tip at the top
+// (y = 6) and the base around y = 165, so sagging and the spray work the same.
+// ---------------------------------------------------------------------------
+const SHAPES = {
+  brinjal: {
+    body: BODY,
+    gloss: [['M38 22 C30 40 30 70 32 100', 6]],
+  },
+  // A rose bud with flared petals, a tongue poking out the top, a gold
+  // collar and a curly stem
+  rose: {
+    body: 'M50 165 C28 165 18 148 18 116 C18 88 28 72 28 58 C24 50 19 43 21 35 C33 42 43 45 50 45 C57 45 67 42 79 35 C81 43 76 50 72 58 C72 72 82 88 82 116 C82 148 72 165 50 165 Z',
+    gloss: [['M28 74 C24 92 24 120 29 146', 5], ['M46 14 C44 22 44 30 45 38', 2.5]],
+  },
+  // A massage wand: round head, slim neck, long handle with buttons
+  wand: {
+    body: 'M50 6 C70 6 82 16 82 32 C82 48 72 56 60 60 C58 64 58 70 62 76 C67 82 68 90 68 100 L67 168 L33 168 L32 100 C32 90 33 82 38 76 C42 70 42 64 40 60 C28 56 18 48 18 32 C18 16 30 6 50 6 Z',
+    gloss: [['M28 18 C24 26 24 36 28 44', 5], ['M38 86 C36 110 36 140 37 162', 4]],
+  },
+}
+
+// Petal folds drawn on the rose
+const PETALS = [
+  'M50 58 C40 78 33 100 36 134', 'M50 58 C60 78 67 100 64 134',
+  'M28 70 C40 78 46 92 44 112', 'M72 70 C60 78 54 92 56 112',
+  'M22 100 C30 112 32 130 30 150', 'M78 100 C70 112 68 130 70 150',
+]
+
+// Fixed spots for the sparkles on the rainbow skin: [x, y, size, delay]
+const SPARKLES = [
+  [36, 30, 3.2, 0], [60, 42, 2.4, 0.7], [44, 58, 2, 1.3], [68, 70, 3, 0.4],
+  [30, 78, 2.6, 1.8], [52, 86, 3.6, 1], [40, 102, 2.2, 0.2], [66, 108, 2.8, 1.5],
+  [28, 120, 2.4, 0.9], [54, 124, 2, 2.1], [70, 136, 3, 0.6], [38, 142, 2.8, 1.2],
+  [56, 150, 2.2, 0.3], [48, 22, 1.8, 1.7], [62, 96, 1.8, 2.4], [34, 64, 1.6, 0.5],
+]
+const star = (x, y, r) => {
+  const k = r * 0.22
+  return `M${x} ${y - r}L${x + k} ${y - k}L${x + r} ${y}L${x + k} ${y + k}L${x} ${y + r}L${x - k} ${y + k}L${x - r} ${y}L${x - k} ${y - k}Z`
+}
+
 // rounds: how many rounds are finished (0..4). tipRef receives where the
 // tip is now (viewBox units) and which way it points, for the spray.
 export default function Brinjal({ skin, rounds = 0, tipRef }) {
   const s = SKINS.find((k) => k.id === skin) || SKINS[0]
+  const shape = SHAPES[s.shape] || SHAPES.brinjal
   const [c0, c1, c2] = s.stops
   const level = Math.max(0, Math.min(SAG.length - 1, rounds))
   const sag = useEased(SAG[level])
@@ -173,7 +243,8 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
   const { path: bend, point, tip } = makeBend(sag)
   const [specX, specY] = point(36, 24)
   if (tipRef) tipRef.current = tip
-  const body = bend(BODY)
+  const body = bend(shape.body)
+  const V = s.veins
   // Old: duller, a little darker, less shine
   const look = age ? { filter: `saturate(${1 - age * 0.45}) brightness(${1 - age * 0.12})` } : undefined
   return (
@@ -184,6 +255,31 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
           <stop offset="0" stopColor={c0} />
           <stop offset="0.45" stopColor={c1} />
           <stop offset="1" stopColor={c2} />
+        </linearGradient>
+        {/* Rainbow: bands that slowly flow along the body */}
+        <linearGradient id="rainbow" x1="0" y1="0" x2="0.35" y2="0.5" spreadMethod="reflect">
+          <stop offset="0" stopColor="#ff3d6e" />
+          <stop offset="0.18" stopColor="#ff9a3c" />
+          <stop offset="0.36" stopColor="#ffe14a" />
+          <stop offset="0.54" stopColor="#3fe08a" />
+          <stop offset="0.72" stopColor="#3ab4ff" />
+          <stop offset="0.9" stopColor="#8a5cff" />
+          <stop offset="1" stopColor="#ff5ad6" />
+          <animateTransform attributeName="gradientTransform" type="translate" values="0 0; 0.35 0.5; 0 0" dur="6s" repeatCount="indefinite" />
+        </linearGradient>
+        {/* Round shading laid over the rainbow */}
+        <linearGradient id="shade" x1="0" x2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.45" />
+          <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.6" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#1a0030" stopOpacity="0.5" />
+        </linearGradient>
+        {/* Holographic sheen that sweeps across */}
+        <linearGradient id="holo" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="0.65" stopColor="#fff" stopOpacity="0" />
+          <animateTransform attributeName="gradientTransform" type="translate" values="-1 -1; 1 1" dur="3.2s" repeatCount="indefinite" />
         </linearGradient>
         {/* Rounded ends: a little darker at the tip and the base */}
         <linearGradient id="ends" x1="0" x2="0" y1="0" y2="1">
@@ -218,35 +314,74 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
           <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G" result="d" />
           <feGaussianBlur in="d" stdDeviation="1.1" />
         </filter>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="1.2" />
+        </filter>
         <linearGradient id="leaf" x1="0" x2="1">
           <stop offset="0" stopColor="#7cc443" />
           <stop offset="0.5" stopColor="#5fa832" />
           <stop offset="1" stopColor="#3f7d1f" />
         </linearGradient>
+        <linearGradient id="gold" x1="0" x2="1">
+          <stop offset="0" stopColor="#fff1c4" />
+          <stop offset="0.35" stopColor="#e2b453" />
+          <stop offset="0.7" stopColor="#a8772a" />
+          <stop offset="1" stopColor="#f3d68a" />
+        </linearGradient>
       </defs>
 
-      <path d={body} fill="url(#skin)" />
+      {/* Rose: the inside of the cup and the tongue sit behind the front petals */}
+      {s.shape === 'rose' && (
+        <>
+          <path d={bend('M21 35 C30 26 70 26 79 35 C67 44 33 44 21 35 Z')} fill={c2} />
+          <path d={bend('M41 48 C39 28 43 9 50 6 C57 9 61 28 59 48 Z')} fill="url(#skin)" />
+          <path d={bend('M50 12 C49 22 49 32 50 44')} stroke={c2} strokeOpacity=".45" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+        </>
+      )}
+
+      <path d={body} fill={s.rainbow ? 'url(#rainbow)' : 'url(#skin)'} />
 
       <g clipPath="url(#bodyClip)">
-        <rect x="-100" y="-100" width="300" height="400" filter="url(#grain)" opacity={0.18 + age * 0.12} />
-        {s.veins && (
+        {s.rainbow && <rect x="-100" y="-100" width="300" height="400" fill="url(#shade)" />}
+        <rect x="-100" y="-100" width="300" height="400" filter="url(#grain)"
+          opacity={(s.shape === 'brinjal' ? 0.18 : 0.08) + age * 0.12} />
+        {V && (
           <g>
             {/* Soft shadow beside each vein, so it looks raised */}
             <g filter="url(#veinShadow)" opacity="0.5">
-              {VEINS.map(([d, w], i) => <Tapered key={`s${i}`} d={d} w={w + 1.2} color="#1d0630" dx={0.9} dy={0.7} bend={bend} />)}
+              {VEINS.map(([d, w], i) => <Tapered key={`s${i}`} d={d} w={w + 1.2} color={V.shadow} dx={0.9} dy={0.7} bend={bend} />)}
             </g>
             {/* The vein: thick where it starts, thinning out along its length */}
-            <g filter="url(#veinSoft)" opacity="0.92">
-              {VEINS.map(([d, w], i) => <Tapered key={`v${i}`} d={d} w={w} color="#4a3790" bend={bend} />)}
+            <g filter="url(#veinSoft)" opacity={s.rainbow ? 0.6 : 0.92}>
+              {VEINS.map(([d, w], i) => <Tapered key={`v${i}`} d={d} w={w} color={V.vein} bend={bend} />)}
             </g>
             {/* Slightly lighter core: blood under thin skin */}
             <g filter="url(#veinSoft)" opacity="0.55">
-              {VEINS.map(([d, w], i) => <Tapered key={`c${i}`} d={d} w={w * 0.5} color="#7462c4" bend={bend} />)}
+              {VEINS.map(([d, w], i) => <Tapered key={`c${i}`} d={d} w={w * 0.5} color={V.core} bend={bend} />)}
             </g>
             {/* Light catching the top-left edge of each vein */}
             <g filter="url(#veinSoft)" opacity="0.45">
-              {VEINS.map(([d, w], i) => <Tapered key={`h${i}`} d={d} w={Math.max(0.35, w * 0.3)} color="#efe2ff" dx={-0.6} dy={-0.5} bend={bend} />)}
+              {VEINS.map(([d, w], i) => <Tapered key={`h${i}`} d={d} w={Math.max(0.35, w * 0.3)} color={V.hi} dx={-0.6} dy={-0.5} bend={bend} />)}
             </g>
+          </g>
+        )}
+        {s.shape === 'rose' && (
+          <g fill="none" strokeLinecap="round">
+            {PETALS.map((d, i) => (
+              <g key={i}>
+                <path d={bend(d)} stroke={c2} strokeOpacity=".55" strokeWidth="1.6" />
+                <path d={bend(d)} stroke="#fff" strokeOpacity=".3" strokeWidth=".8" transform="translate(-1 -.6)" />
+              </g>
+            ))}
+          </g>
+        )}
+        {s.shape === 'wand' && (
+          <g fill="none" strokeLinecap="round">
+            {/* Neck groove and diagonal grip ribs */}
+            <path d={bend('M36 60 C44 64 56 64 64 60')} stroke={c2} strokeOpacity=".6" strokeWidth="2" />
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+              <path key={i} d={bend(`M30 ${150 - i * 10} L70 ${128 - i * 10}`)} stroke={c2} strokeOpacity=".25" strokeWidth="1.1" />
+            ))}
           </g>
         )}
         {/* Creases that deepen as it gets old */}
@@ -262,17 +397,68 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
         )}
         <rect x="0" y="0" width="100" height="200" fill="url(#ends)" opacity={1 - sag / 3} />
         <rect x="-100" y="-100" width="300" height="400" fill="url(#spec)" opacity={1 - age * 0.6} />
+        {s.rainbow && (
+          <>
+            <rect x="-100" y="-100" width="300" height="400" fill="url(#holo)" opacity={1 - age * 0.7} />
+            {/* Glitter baked into the skin, twinkling */}
+            {SPARKLES.map(([x, y, r, delay], i) => {
+              const [px, py] = point(x, y)
+              return <path key={i} className="twinkle" d={star(px, py, r)} fill="#fff"
+                style={{ animationDelay: `${delay}s` }} />
+            })}
+          </>
+        )}
       </g>
 
-      {/* Long gloss stripe */}
-      <path d={bend('M38 22 C30 40 30 70 32 100')} stroke="#fff" strokeOpacity={s.gloss * (1 - age * 0.7)}
-        strokeWidth="6" fill="none" strokeLinecap="round" />
+      {/* Long gloss stripes */}
+      {shape.gloss.map(([d, w], i) => (
+        <path key={i} d={bend(d)} stroke="#fff" strokeOpacity={s.gloss * (1 - age * 0.7)}
+          strokeWidth={w} fill="none" strokeLinecap="round" />
+      ))}
 
-      {/* Green cap and stem */}
-      <path d="M22 160 C30 150 40 168 50 156 C60 168 70 150 78 160 C74 176 62 178 50 172 C38 178 26 176 22 160 Z" fill="url(#leaf)" />
-      <path d="M30 162 C36 160 42 166 48 162" stroke="#a6dc78" strokeOpacity=".5" strokeWidth="1.2" fill="none" strokeLinecap="round" />
-      <path d="M46 170 C46 182 48 190 54 196" stroke="#4a8a26" strokeWidth="7" fill="none" strokeLinecap="round" />
-      <path d="M45 172 C45 182 47 188 51 193" stroke="#7cc443" strokeOpacity=".45" strokeWidth="2" fill="none" strokeLinecap="round" />
+      {s.shape === 'brinjal' && (
+        <>
+          {/* Green cap and stem */}
+          <path d="M22 160 C30 150 40 168 50 156 C60 168 70 150 78 160 C74 176 62 178 50 172 C38 178 26 176 22 160 Z" fill="url(#leaf)" />
+          <path d="M30 162 C36 160 42 166 48 162" stroke="#a6dc78" strokeOpacity=".5" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+          <path d="M46 170 C46 182 48 190 54 196" stroke="#4a8a26" strokeWidth="7" fill="none" strokeLinecap="round" />
+          <path d="M45 172 C45 182 47 188 51 193" stroke="#7cc443" strokeOpacity=".45" strokeWidth="2" fill="none" strokeLinecap="round" />
+        </>
+      )}
+
+      {s.shape === 'rose' && (
+        <>
+          {/* Glowing buttons */}
+          {[100, 122].map((y) => {
+            const [bx, by] = point(50, y)
+            return (
+              <g key={y}>
+                <circle cx={bx} cy={by} r="6" fill="#ffd2ec" opacity=".7" filter="url(#glow)" />
+                <circle cx={bx} cy={by} r="5.2" fill={c1} stroke="#ffe0f2" strokeWidth="1.1" />
+              </g>
+            )
+          })}
+          {(() => { const [bx, by] = point(50, 100); return <path d={`M${bx - 3} ${by}h1.5l1-2 1.2 4 1-2h1.3`} stroke="#ffe0f2" strokeWidth=".8" fill="none" strokeLinejoin="round" /> })()}
+          {(() => { const [bx, by] = point(50, 122); return <path d={`M${bx - 1.9} ${by - 1.4}a2.6 2.6 0 1 0 3.8 0M${bx} ${by - 2.8}v2.4`} stroke="#ffe0f2" strokeWidth=".8" fill="none" strokeLinecap="round" /> })()}
+          {/* Gold collar and curly stem */}
+          <path d="M33 160 L67 160 L61 172 L39 172 Z" fill="url(#gold)" />
+          {[38, 44, 50, 56, 62].map((x) => <path key={x} d={`M${x} 161 L${x + (50 - x) * 0.2} 171`} stroke="#8a5a14" strokeOpacity=".5" strokeWidth=".8" />)}
+          <path d="M50 172 C50 186 34 194 30 184 C27 175 44 174 52 197" stroke="url(#skin)" strokeWidth="6" fill="none" strokeLinecap="round" />
+        </>
+      )}
+
+      {s.shape === 'wand' && (
+        <>
+          {/* Buttons on the handle */}
+          {[112, 127, 142].map((y) => {
+            const [bx, by] = point(52, y)
+            return <circle key={y} cx={bx} cy={by} r="5" fill="none" stroke={c2} strokeOpacity=".7" strokeWidth="1.3" />
+          })}
+          {/* Gold end cap */}
+          <path d="M33 168 L67 168 C67 182 62 190 50 190 C38 190 33 182 33 168 Z" fill="url(#gold)" />
+          <path d="M36 172 C38 180 42 184 46 186" stroke="#fff" strokeOpacity=".55" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        </>
+      )}
     </svg>
   )
 }

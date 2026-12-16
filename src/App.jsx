@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import Brinjal, { SKINS } from './Brinjal.jsx'
+import Brinjal, { SKINS, OLD_SKINS } from './Brinjal.jsx'
 import LeaderboardSheet from './ui/LeaderboardSheet.jsx'
 import { Trophy, Circled, Speaker } from './ui/Doodles.jsx'
 import { leaderboardEnabled, loadBackend } from './lib/backend.js'
@@ -138,6 +138,37 @@ function drawLiquid(ctx, buf, ps, w, h, blood) {
   ctx.drawImage(out, 0, 0, w, h)
 }
 
+// Glitter flakes for the rainbow skin: little tumbling, twinkling bits in
+// every colour, drawn on top of the liquid. They flutter down more slowly
+// than the drops and keep sparkling where they land.
+function drawGlitter(ctx, gs, t) {
+  for (const g of gs) {
+    const tw = 0.5 + 0.5 * Math.sin(t * g.tw + g.ph)
+    ctx.globalAlpha = Math.min(1, g.life * 1.4)
+    ctx.setTransform(1, 0, 0, 1, g.x, g.y)
+    ctx.rotate(g.rot)
+    // Flipping flake: its width shrinks and grows as it tumbles
+    const sx = Math.max(0.15, Math.abs(Math.cos(g.rot * 1.7)))
+    ctx.fillStyle = `hsl(${g.hue}, 100%, ${55 + tw * 30}%)`
+    ctx.fillRect(-g.size * sx, -g.size * 0.7, g.size * 2 * sx, g.size * 1.4)
+    // Bright glint now and then
+    if (tw > 0.86) {
+      const k = (tw - 0.86) / 0.14
+      ctx.fillStyle = `rgba(255,255,255,${0.9 * k})`
+      const L = g.size * (1.5 + 2.5 * k)
+      ctx.fillRect(-L, -0.6, L * 2, 1.2)
+      ctx.fillRect(-0.6, -L, 1.2, L * 2)
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalAlpha = 1
+}
+
+const pickSkin = (id) => {
+  const want = OLD_SKINS[id] || id
+  return SKINS.some((k) => k.id === want) ? want : SKINS[0].id
+}
+
 export default function App() {
   const emojiRef = useRef(null)
   const canvasRef = useRef(null)
@@ -151,6 +182,8 @@ export default function App() {
     lastAccel: null,
     lastPointer: null,
     particles: [],
+    glitter: [],        // glitter flakes (rainbow skin)
+    sparkly: false,     // the chosen skin sprays glitter
     t: 0,
     motionEvents: 0,    // sensor readings received (for the status line)
     sensorsStarted: false,
@@ -174,9 +207,12 @@ export default function App() {
   })
   const [hud, setHud] = useState({ bar: 0, phase: 'charge', round: 0, blood: false, sensor: 'waiting' })
   const [skin, setSkin] = useState(() => {
-    try { return localStorage.getItem('brinjal-skin') || SKINS[0].id } catch (_) { return SKINS[0].id }
+    try { return pickSkin(localStorage.getItem('brinjal-skin')) } catch (_) { return SKINS[0].id }
   })
   const [skinFlash, setSkinFlash] = useState(null)
+  useEffect(() => {
+    state.current.sparkly = SKINS.find((k) => k.id === skin)?.spray === 'glitter'
+  }, [skin])
 
   // Sound: made live in the browser, remembered on/off per device
   const sound = useRef(null)
@@ -581,6 +617,28 @@ export default function App() {
           })
         }
         if (s.particles.length > 1800) s.particles.splice(0, s.particles.length - 1800)
+        // Rainbow skin: a shower of glitter mixed into the jet
+        if (s.sparkly) {
+          const n = Math.round((4 + 10 * spurt) * flow * (s.blood ? 0.5 : 1))
+          for (let i = 0; i < n; i++) {
+            const angle = base + (Math.random() - 0.5) * 0.9
+            const speed = vMax * strength * (0.5 + Math.random() * 0.5)
+            s.glitter.push({
+              x: ox + (Math.random() - 0.5) * 4,
+              y: oy + (Math.random() - 0.5) * 4,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              size: 1.4 + Math.random() * 2.2,
+              hue: Math.random() * 360,
+              rot: Math.random() * 6.28,
+              spin: (Math.random() - 0.5) * 16,
+              tw: 6 + Math.random() * 10,
+              ph: Math.random() * 6.28,
+              life: 1,
+            })
+          }
+          if (s.glitter.length > 1400) s.glitter.splice(0, s.glitter.length - 1400)
+        }
       }
 
       // Move the drops: they always fall down the screen (whichever way
@@ -608,6 +666,26 @@ export default function App() {
         if (p.life <= 0 || gone) ps.splice(i, 1)
       }
       drawLiquid(ctx, liquid, ps, w, h, anyBlood)
+
+      // Glitter: lighter than the drops, so air slows it and it flutters
+      const gs = s.glitter
+      for (let i = gs.length - 1; i >= 0; i--) {
+        const g = gs[i]
+        const drag = Math.exp(-dt * 1.6)
+        g.vx = g.vx * drag + Math.sin(s.t * 3 + g.ph) * 30 * dt
+        g.vy = g.vy * drag + GRAVITY * 0.55 * dt
+        g.x += g.vx * dt
+        g.y += g.vy * dt
+        g.rot += g.spin * dt
+        let resting = false
+        if (g.y > h - g.size) {
+          g.y = h - g.size; g.vy = 0; g.vx *= 0.8; g.spin *= 0.9
+          resting = true
+        }
+        g.life -= dt * (resting ? 0.12 : 0.04)
+        if (g.life <= 0 || g.x < -40 || g.x > w + 40) gs.splice(i, 1)
+      }
+      if (gs.length) drawGlitter(ctx, gs, s.t)
 
       // Sound follows what's on screen
       const wave = Math.sin(s.t * 9)
@@ -760,16 +838,25 @@ export default function App() {
         {SKINS.map((k) => (
           <button key={k.id} className={`swatch ${k.id === skin ? 'on' : ''}`} onClick={() => selectSkin(k.id)}
             aria-label={`${k.name} brinjal`} aria-pressed={k.id === skin}>
-            <span style={{ background: `linear-gradient(135deg, ${k.stops[0]}, ${k.stops[1]} 55%, ${k.stops[2]})` }}>
-              {k.veins && (
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M7 18c-1-5 1-8 0-14M13 17c1-4-1-7 1-12M7 10c2-1 4-2 6-4" fill="none" stroke="#4a3790" strokeWidth="1.6" strokeLinecap="round" />
-                </svg>
-              )}
+            <span style={{ background: k.rainbow
+              ? 'conic-gradient(#ff3d6e, #ff9a3c, #ffe14a, #3fe08a, #3ab4ff, #8a5cff, #ff5ad6, #ff3d6e)'
+              : `linear-gradient(135deg, ${k.stops[0]}, ${k.stops[1]} 55%, ${k.stops[2]})` }}>
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                {k.veins && (
+                  <path d="M7 18c-1-5 1-8 0-14M13 17c1-4-1-7 1-12M7 10c2-1 4-2 6-4" fill="none"
+                    stroke={k.rainbow ? '#fff' : k.veins.vein} strokeOpacity={k.rainbow ? 0.8 : 1} strokeWidth="1.6" strokeLinecap="round" />
+                )}
+                {k.shape === 'rose' && (
+                  <path d="M6 7c2 1.5 6 1.5 8 0-.3 5-2 8-4 8s-3.7-3-4-8zM10 7.5c-.6-2 0-4 .6-4.5" fill="none" stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+                )}
+                {k.shape === 'wand' && (
+                  <path d="M10 2.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 1 1 0-7zM10 9.5v8" fill="none" stroke="#9a3c5c" strokeWidth="1.6" strokeLinecap="round" />
+                )}
+              </svg>
             </span>
           </button>
         ))}
-        <span className="swatch-hint">or swipe</span>
+        <span className="swatch-hint">or swipe ↔</span>
       </div>
       {skinFlash && <p className="skin-flash">{skinFlash}</p>}
 

@@ -30,9 +30,16 @@ After round 4 it's game over; tap to play again from round 1.
 
 Round 1 it stands up firm. After each round it goes a bit more limp: the body droops over to the side, the colour fades, the shine goes and wrinkles appear. By the blood round it's hanging over, old and saggy. The spray always comes out of the drooping tip. Tap to play again and it perks back up.
 
-### Colours
+### Skins
 
-Tap a colour dot at the top, or swipe left or right anywhere on the screen, to change the brinjal: **Purple**, **Yellow**, **Black** and **Veiny** (realistic raised veins). Your choice is remembered on that device.
+Tap a dot at the top, or swipe left or right anywhere on the screen, to change it. Your choice is remembered on that device.
+
+- **Veiny**, in six colours: **Purple**, **Brown**, **Pink**, **Tan**, **Black** and **Blue**. Each has raised, realistic veins tinted to suit the skin tone.
+- **Rainbow Glitter ✨**: a veiny brinjal with flowing rainbow colours, a holographic sheen and twinkling sparkles in the skin. When it bursts, a shower of glitter in every colour sprays out with the liquid, flutters down and keeps sparkling where it lands.
+- **Rose** and **Purple Rose**: a rose-bud toy with flared petals, a tongue on top, glowing buttons, a gold collar and a curly stem.
+- **Wand**: a pink massage wand with a round head, grip ribs, buttons and a gold end cap.
+
+Every skin droops and ages through the rounds and sprays from its tip.
 
 ### Sound
 
@@ -116,7 +123,7 @@ wankeyyMaster/
 ├── src/
 │   ├── main.jsx      # mounts <App /> into the page
 │   ├── App.jsx       # motion detection, vibration, rounds, liquid spray
-│   ├── Brinjal.jsx   # the brinjal drawing and its colour skins
+│   ├── Brinjal.jsx   # the drawings (brinjal, rose, wand) and their skins
 │   ├── styles.css    # notebook doodle look, layout, meter bar
 │   ├── ui/           # leaderboard sheet, hand-drawn icons
 │   └── lib/
