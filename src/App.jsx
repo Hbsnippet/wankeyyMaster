@@ -6,6 +6,7 @@ import ShareSheet from './ui/ShareSheet.jsx'
 import { readChallenge } from './lib/share.js'
 import { leaderboardEnabled, loadBackend } from './lib/backend.js'
 import { createSound } from './lib/sound.js'
+import { vibrate } from './lib/haptics.js'
 
 // Each round needs longer motion, gives a shorter burst, and round 4 ends
 // with a little red instead of white.
@@ -530,7 +531,7 @@ export default function App() {
             s.burstLeft = R.burst
             s.power = R.power
             s.blood = R.blood
-            if (navigator.vibrate) navigator.vibrate([200, 100, 400])
+            vibrate([200, 100, 400])
           }
         } else if (!moving) {
           // Stopped: timer drains back down fast
@@ -546,7 +547,7 @@ export default function App() {
           s.taper = 1
           s.progress = 0
           s.active = false
-          if (navigator.vibrate) navigator.vibrate(0)
+          vibrate(0)
           if (s.toy) s.toyCount += 1
           // Toy rounds count as round 1 on the leaderboard (10 s each)
           roundDone.current(s.toy ? 1 : s.round + 1)
@@ -566,10 +567,10 @@ export default function App() {
       // Phone vibrates while you shake: short buzzes that get longer as the
       // meter fills, and a constant buzz while it is bursting
       const buzzing = s.phase === 'burst' || (s.phase === 'charge' && s.intensity > 0.3)
-      if (navigator.vibrate && buzzing && now - s.lastBuzz > 250) {
+      if (buzzing && now - s.lastBuzz > 250) {
         s.lastBuzz = now
         const fill = Math.min(s.progress / R.need, 1)
-        navigator.vibrate(s.bursting ? 260 : Math.round(30 + fill * 150))
+        vibrate(s.bursting ? 260 : Math.round(30 + fill * 150))
       }
 
       // Brinjal follows the phone's real movement on a soft spring:
@@ -849,7 +850,7 @@ export default function App() {
     if (!s.tappedAt) s.tappedAt = performance.now()
     startBackupSensors()
     setNeedsPermission(false)
-    if (navigator.vibrate) navigator.vibrate(30)
+    vibrate(30)
     // Both requests must start right here, inside the tap, before any await
     const asks = []
     if (typeof DeviceMotionEvent !== 'undefined' &&

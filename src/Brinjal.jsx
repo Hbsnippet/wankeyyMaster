@@ -62,6 +62,14 @@ export const UNLOCK_ROUNDS = 10
 export const OLD_SKINS = { purple: 'veiny', yellow: 'veiny-tan', black: 'veiny-black' }
 
 // The body outline, shared by every skin (viewBox 0 0 100 200, tip at top)
+// The drawing is laid out in a 100 x 200 box, but as it droops the tip
+// swings out to the right (up to x ≈ 165) and up past the top. iPhone Safari
+// cuts an <svg> that has a CSS filter (the drop shadow) off at its own box,
+// so the svg's box is made bigger than the 100 x 200 area: VIEW_BOX adds
+// room on every side and .brinjal .layer (styles.css) grows the element by
+// the same proportions, so the drawing stays exactly where it was.
+const VIEW_BOX = '-10 -10 190 220'
+
 const BODY = 'M50 6 C78 6 82 40 80 80 C78 120 82 150 70 165 L30 165 C18 150 22 120 20 80 C18 40 22 6 50 6 Z'
 
 // Veins for the realistic skin: [path, thickness]. Main veins run the
@@ -259,7 +267,7 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
   const look = { filter: age ? `saturate(${1 - age * 0.45}) brightness(${1 - age * 0.12}) ${shadow}` : shadow }
   return (
     <>
-    <svg className="layer" viewBox="0 0 100 200" width="100%" height="100%" overflow="visible" style={look}>
+    <svg className="layer" viewBox={VIEW_BOX} overflow="visible" style={look}>
       <defs>
         {/* Side-to-side colour: lit on the left, shadow on the right */}
         <linearGradient id="skin" x1="0" x2="1">
@@ -457,7 +465,7 @@ export default function Brinjal({ skin, rounds = 0, tipRef }) {
     {s.rainbow && (
       // Moving shine and twinkling glitter live in their own light layer, so
       // the heavy textured drawing underneath is not redrawn every frame
-      <svg className="layer fx" viewBox="0 0 100 200" width="100%" height="100%" overflow="visible" aria-hidden="true">
+      <svg className="layer fx" viewBox={VIEW_BOX} overflow="visible" aria-hidden="true">
         <defs>
           <clipPath id="fxClip"><path d={body} /></clipPath>
           <linearGradient id="holo" x1="0" y1="0" x2="1" y2="1">
