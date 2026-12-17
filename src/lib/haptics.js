@@ -14,16 +14,20 @@ function tick() {
   if (!switchLabel) {
     // A hidden <label> wrapping an <input type="checkbox" switch>; clicking
     // the label toggles the switch, and iOS plays its haptic for that.
-    // It lives in <head>, outside the React tree, so its clicks never reach
+    // iOS only plays the haptic for a switch that is really on the page, so
+    // it is rendered (not display:none) but tiny, see-through and
+    // untouchable. It sits outside the React root, so its clicks never reach
     // the game's tap handler.
     const input = document.createElement('input')
     input.type = 'checkbox'
     input.setAttribute('switch', '')
+    input.tabIndex = -1
     switchLabel = document.createElement('label')
     switchLabel.setAttribute('aria-hidden', 'true')
-    switchLabel.style.display = 'none'
+    switchLabel.style.cssText =
+      'position:fixed;left:0;bottom:0;width:1px;height:1px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:-1'
     switchLabel.appendChild(input)
-    document.head.appendChild(switchLabel)
+    document.body.appendChild(switchLabel)
   }
   try { switchLabel.click() } catch (_) { /* ignore */ }
 }
